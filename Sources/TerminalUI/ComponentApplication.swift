@@ -69,6 +69,7 @@ package final class ComponentApplication: TerminalPresentationSource {
     }
 
     package var terminalSize: TerminalSize { runtime.terminalSize }
+    package var focusedShortcutHints: String { runtime.focusedShortcutHints }
 
     package var theme: Theme {
         get { services.theme() }

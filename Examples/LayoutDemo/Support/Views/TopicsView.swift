@@ -9,6 +9,7 @@ struct TopicsView: TerminalView {
             List(id: Pane.topics.rawValue, rows: topics, selection: $selection)
                 .focusTarget(Pane.topics)
                 .initialFocus()
+                .shortcutHints("↑/↓ select a topic · Tab next pane")
         }
     }
 }

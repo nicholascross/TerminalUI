@@ -48,7 +48,9 @@ extension ComponentRuntime {
             return MenuItem(id: scoped(local), title: item.title, shortcut: item.shortcut,
                             unavailableReason: item.unavailableReason, globalShortcuts: item.globalShortcuts)
         }
-        value.keyActions = value.keyActions.map { ($0.key, scoped(element.localMenuActionIDs[$0.actionID] ?? $0.actionID)) }
+        value.keyActions = value.keyActions.map { binding in
+            (binding.key, scoped(element.localMenuActionIDs[binding.actionID] ?? binding.actionID), binding.hint)
+        }
         for behavior in element.behaviors {
             let event: ElementBehaviorEvent
             let id: String

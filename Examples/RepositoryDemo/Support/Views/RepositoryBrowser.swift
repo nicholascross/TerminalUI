@@ -25,12 +25,13 @@ struct RepositoryBrowser: TerminalView {
                     id: "navigation", items: RepositoryPane.allCases, activeItem: focusedPane,
                     compact: size.columns < 85
                 )
+                .shortcutHints("←/→ choose · Enter activate · Tab next control")
                 .id("navigation")
                 Button("Commands")
                     .onActivate { modal = .commands }
                     .keyboardShortcut(.controlP)
             }
-            RepositoryWorkspace(model: $model)
+            RepositoryWorkspace(model: $model, openEditor: openEditor)
                 .id("workspace")
                 .height(.fill())
             Row(spacing: 1) {
@@ -50,7 +51,7 @@ struct RepositoryBrowser: TerminalView {
                     EmptyView()
                 }
                 StatusBar(model.status)
-                Text(contextualHints).role(.secondary)
+                ShortcutBar(fallback: shortcutFallback)
                 Text("Alt+1–4 panes · Ctrl-P menu · Tab focus · Ctrl-C quit").role(.secondary)
             }
         }
@@ -80,7 +81,6 @@ struct RepositoryBrowser: TerminalView {
         .onAction { action in
             switch action {
             case .unhandledKey(.controlC): application.stop()
-            case .unhandledKey(.character("e")) where modal == nil && focusedPane == .files: openEditor()
             case .pasteTruncated: model.status = "Paste truncated at configured byte limit"
             default: return false
             }
@@ -143,14 +143,12 @@ struct RepositoryBrowser: TerminalView {
         }
     }
 
-    private var contextualHints: String {
-        if modal != nil { return "Type to filter · Enter open · Esc return" }
-        switch focusedPane {
-        case .files: return "↑/↓ select a file · e open in editor · Working diff / Staged diff inspect changes"
-        case .branches: return "↑/↓ inspect branch history · branch stays checked out"
-        case .commits: return "↑/↓ inspect a commit · Newer / Older step through history"
-        case .inspector: return "↑/↓ scroll · PgUp/PgDn page · Home/End jump"
-        case nil: return "←/→ choose · Enter activate · Tab next control"
+    private var shortcutFallback: String {
+        if showingRefreshDetails { return "Enter choose · Tab next option" }
+        switch modal {
+        case .commands: return "Type to filter · ↓ results · Enter open · Esc return"
+        case .help: return "Enter close · Esc return"
+        case nil: return "Enter activate · Tab next control"
         }
     }
 }

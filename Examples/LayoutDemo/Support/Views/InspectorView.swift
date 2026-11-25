@@ -23,6 +23,7 @@ struct InspectorView: TerminalView {
                 }
             }
             .focusTarget(Pane.inspector)
+            .shortcutHints("↑/↓ scroll · PgUp/PgDn page · Tab next pane")
         }
     }
 }

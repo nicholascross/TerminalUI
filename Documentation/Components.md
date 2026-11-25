@@ -131,6 +131,23 @@ Use `.keyboardShortcut(.controlP)` to activate a button from any focused control
 
 Button shortcuts accept `.altCharacter(...)` and `.controlCharacter(...)` with printable ASCII (space through `~`), plus `.controlC`, `.controlD` and `.controlP`. The character forms for Control-c/d/p are aliases for those dedicated events. Unsupported declarations, including plain characters, Enter, Tab, Escape, paste and modified Unicode characters, fail a precondition with an explanatory message. Modified character shortcuts require distinct reporting from the terminal.
 
+Use `.focusedShortcut` on a control to bind a key while that control has focus. Place a `ShortcutBar` in the view to show the focused control's hints. The bar adds key names to action descriptions and follows keyboard, mouse and programmatic focus.
+
+```swift
+Column {
+    List(id: "files", rows: files, selection: $selectedFile)
+        .shortcutHints("↑/↓ select a file")
+        .focusedShortcut(.character("e"), "open in editor", enabled: selectedFile != nil) {
+            if let selectedFile { openEditor(selectedFile) }
+        }
+    TextField(id: "filter", text: $filter, placeholder: "Filter files")
+        .shortcutHints("Type to filter · Tab file list")
+    ShortcutBar(fallback: "Tab next control")
+}
+```
+
+`.shortcutHints` describes existing controls. When `enabled` is false on a focused shortcut, the key keeps its usual behavior and its hint is hidden. Global shortcuts are checked first, then the first matching binding on the focused control, then the control's ordinary input handling. Tab, Shift-Tab, Escape and paste are reserved.
+
 To handle a key across overlays, use `.onAction` on the root view that contains them. The handler can match `.unhandledKey(...)` after shortcut and control routing, provided a nearer `.onAction` handler has left the action unclaimed. Return `true` to consume the action or `false` to let it continue bubbling. In the example below, Alt+M toggles the menu whether it is open or closed.
 
 ## Menus and pane navigation

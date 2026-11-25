@@ -105,8 +105,13 @@ struct RepositoryNavigationTests {
         let app = ApplicationHarness(root: RepositoryScreen(directory: fixture.url.path))
         #expect(screen(app).contains("READ ONLY"))
         #expect(app.focusedTarget == app.context.focusTarget(RepositoryPane.files))
+        #expect(app.preview(width: 60, height: 32).contains { $0.contains("e open in editor · s staged diff") })
+        app.send(.character("s"))
+        #expect(screen(app).contains("Staged diff"))
         // The filter is immediately before the initially focused file list.
         app.send(.backTab)
+        #expect(screen(app).contains("Type to filter files"))
+        #expect(!screen(app).contains("e open in editor"))
         app.send(.paste("second"))
         #expect(screen(app).contains("?? second.txt"))
         #expect(!screen(app).contains("?? first.txt"))

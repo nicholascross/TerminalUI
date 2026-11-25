@@ -13,6 +13,7 @@ struct RepositoryCommits: TerminalView {
                 selection: $selection
             )
             .focusTarget(RepositoryPane.commits)
+            .shortcutHints("↑/↓ inspect a commit · Newer / Older step through history")
             .onSubmit { inspect() }
         }
     }

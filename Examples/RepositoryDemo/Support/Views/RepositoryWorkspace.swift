@@ -3,6 +3,7 @@ import TerminalUI
 @TerminalComponent
 struct RepositoryWorkspace: TerminalView {
     @Binding var model: RepositoryViewModel
+    let openEditor: @MainActor () -> Void
     @ApplicationContext private var application
 
     var body: some TerminalView {
@@ -23,7 +24,9 @@ struct RepositoryWorkspace: TerminalView {
             RepositoryFiles(
                 files: model.snapshot.files,
                 selection: Binding(get: { model.file }, set: { model.selectFile($0) }),
-                inspect: { model.showWorkingDiff() }
+                inspect: { model.showWorkingDiff() },
+                inspectStaged: { model.showStagedDiff() },
+                openEditor: openEditor
             )
             .height(.fill(weight: 2))
             RepositoryBranches(

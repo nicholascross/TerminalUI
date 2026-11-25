@@ -28,6 +28,7 @@ struct RepositoryInspector: TerminalView {
                     }
                 }
                 .focusTarget(RepositoryPane.inspector)
+                .shortcutHints("↑/↓ scroll · PgUp/PgDn page · Home/End jump")
                 .id(revision)
                 .height(.fill())
             }

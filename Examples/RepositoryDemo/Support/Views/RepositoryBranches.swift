@@ -12,6 +12,7 @@ struct RepositoryBranches: TerminalView {
                 selection: $selection
             )
             .focusTarget(RepositoryPane.branches)
+            .shortcutHints("↑/↓ inspect branch history · branch stays checked out")
         }
     }
 }

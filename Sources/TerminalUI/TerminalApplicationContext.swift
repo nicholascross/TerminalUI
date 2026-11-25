@@ -17,6 +17,8 @@ public struct TerminalApplicationContext {
         services?.terminalSize ?? TerminalSize(columns: 0, rows: 0)
     }
 
+    package var focusedShortcutHints: String { services?.focusedShortcutHints ?? "" }
+
     /// The active theme. Assign a new theme from an event handler to redraw the application.
     public var theme: Theme {
         get { services?.theme ?? .terminalNative }

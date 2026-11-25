@@ -93,6 +93,7 @@ package final class ComponentRuntime {
     private var initialized = false
     private var currentFocus: ScopedFocusTarget?
     private var focusSelection: StateSlot<FocusSelection>?
+    private var shortcutHintsSlot: StateSlot<String>?
     private var currentTerminalSize = TerminalSize(columns: 0, rows: 0)
     private var terminalSizeSlot: StateSlot<TerminalSize>?
     private var generation: UInt64 = 0
@@ -133,6 +134,7 @@ package final class ComponentRuntime {
         // Transactions defer resolution as well as scheduled output.
         if driver.transactionDepth > 0, initialized { return root.output }
         driver.consume()
+        let previousRevision = revision
         if invalidateRoot || !initialized {
             evaluate(root)
             initialized = true
@@ -141,6 +143,7 @@ package final class ComponentRuntime {
             revision &+= 1
         }
         focusSelection?.write(currentFocusSelection())
+        if revision != previousRevision { shortcutHintsSlot?.write(currentShortcutHints()) }
         for notify in focusValueNotifications(root) { notify() }
         return root.output
     }
@@ -249,6 +252,7 @@ package final class ComponentRuntime {
     package func focusDidChange(_ target: ScopedFocusTarget?) {
         currentFocus = target
         focusSelection?.write(currentFocusSelection())
+        shortcutHintsSlot?.write(currentShortcutHints())
         let address = BehaviorAddress(event: .focus, id: "")
         func handlers(_ record: MountedComponent) -> [ElementBehavior] {
             let own = record.registrations[address].map { [$0] } ?? []
@@ -384,6 +388,24 @@ package final class ComponentRuntime {
         return focused.value?.value
     }
 
+    package var focusedShortcutHints: String {
+        let slot = shortcutHintsSlot ?? StateSlot(currentShortcutHints(), driver: driver, equals: ==)
+        shortcutHintsSlot = slot
+        return slot.read()
+    }
+
+    private func currentShortcutHints() -> String {
+        guard let id = currentFocus?.engineID else { return "" }
+        func hints(in element: Element) -> String? {
+            if element.controlID == id { return element.focusedShortcutHints }
+            for child in element.children {
+                if let result = hints(in: child) { return result }
+            }
+            return nil
+        }
+        return hints(in: root.output) ?? ""
+    }
+
     package func focusTarget(value: ViewID, in scope: ViewScope?) -> ScopedFocusTarget? {
         guard let start = lookupRoot(scope) else { return nil }
         let matches = records(from: start).flatMap(\.focusTargets).filter { $0.value == value }
@@ -458,6 +480,8 @@ package final class ComponentRuntime {
         currentFocus = nil
         focusSelection?.detach()
         focusSelection = nil
+        shortcutHintsSlot?.detach()
+        shortcutHintsSlot = nil
         terminalSizeSlot?.detach()
         terminalSizeSlot = nil
     }

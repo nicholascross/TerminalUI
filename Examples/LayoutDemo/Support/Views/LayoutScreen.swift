@@ -46,6 +46,7 @@ public struct LayoutScreen: TerminalView {
             )
             Row(spacing: 1) {
                 MenuBar(id: "navigation", items: Pane.allCases, activeItem: focusedPane)
+                    .shortcutHints("←/→ choose · Enter activate · Tab next control")
                     .id("navigation")
                 Button("Commands")
                     .onActivate { model.openCommands() }
@@ -63,7 +64,7 @@ public struct LayoutScreen: TerminalView {
                 StatusBar(model.status)
             }
             Column {
-                Text(model.contextualHints(for: focusedPane)).role(.secondary)
+                ShortcutBar(fallback: shortcutFallback)
                 Text("Alt+1–3 panes · Ctrl-P menu · Alt+T theme · Ctrl-C quit").role(.secondary)
             }
         }
@@ -90,6 +91,12 @@ public struct LayoutScreen: TerminalView {
             if let pane { model.didFocus(pane) }
         }
         .onAction(handle)
+    }
+
+    private var shortcutFallback: String {
+        if showingNotifications || showingAcknowledgement { return "Enter choose · Tab next option" }
+        if model.commandsOpen { return "Type to filter · ↓ results · Enter open · Esc return" }
+        return "Enter activate · Tab next control"
     }
 
     private func previewNotification(_ option: DialogOption) {

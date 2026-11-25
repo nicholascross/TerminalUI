@@ -55,7 +55,8 @@ public struct Element {
     package var multiSelection: Set<String>?
     package var listPrefixWidth: Int { multiSelection == nil ? 2 : 6 }
     package var followsEnd = false
-    package var keyActions: [(key: KeyEvent, actionID: String)] = []
+    package var keyActions: [(key: KeyEvent, actionID: String, hint: String?)] = []
+    package var shortcutHints = ""
     package var menuShortcutItems: [MenuItem] = []
     package var layoutWidth: LayoutPreference = .automatic
     package var layoutHeight: LayoutPreference = .automatic
@@ -118,9 +119,23 @@ public struct Element {
     }
     /// Activates an action for this key when the control has focus. Paste remains a separate event.
     public func onKey(_ key: KeyEvent, activate id: String) -> Self {
+        onKey(key, activate: id, hint: nil)
+    }
+
+    package func onKey(_ key: KeyEvent, activate id: String, hint: String?) -> Self {
         var copy = self
-        copy.keyActions.append((key, id))
+        copy.keyActions.append((key, id, hint))
         return copy
+    }
+
+    package var focusedShortcutHints: String {
+        var seen: [KeyEvent] = []
+        var hints = shortcutHints.isEmpty ? [] : [shortcutHints]
+        for binding in keyActions where !seen.contains(binding.key) {
+            seen.append(binding.key)
+            if let hint = binding.hint { hints.append(hint) }
+        }
+        return hints.joined(separator: " · ")
     }
     /// Wrap titles within a bounded number of lines, with optional space between rows.
     public static func list(id: String, rows: [ListRow], selection: String?, lineLimit: Int = 1, rowSpacing: Int = 0) -> Self {
