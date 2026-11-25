@@ -22,12 +22,16 @@ extension TerminalView {
         ModifiedView(content: self) { $0.layoutSizing(width: width, height: height) }
     }
     /// Enables dragging a panel border along its containing row or column.
+    /// Set `showsHandle` to false to keep the standard border while allowing dragging.
     public func resizable(
         id: String, edge: PanelResizeEdge, minimum: Int = 0, maximum: Int? = nil,
-        preferredSize: Int? = nil, onResize: (@MainActor (Int) -> Void)? = nil,
+        preferredSize: Int? = nil, showsHandle: Bool = true, onResize: (@MainActor (Int) -> Void)? = nil,
     ) -> ModifiedView<Self> {
         ModifiedView(content: self, deferToBody: true) {
-            $0.resizable(id: id, edge: edge, minimum: minimum, maximum: maximum, preferredSize: preferredSize, onResize: onResize)
+            $0.resizable(
+                id: id, edge: edge, minimum: minimum, maximum: maximum,
+                preferredSize: preferredSize, showsHandle: showsHandle, onResize: onResize,
+            )
         }
     }
     public func padding(_ value: Insets) -> ModifiedView<Self> { ModifiedView(content: self) { $0.padding(value) } }

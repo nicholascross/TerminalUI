@@ -3,33 +3,41 @@ import Testing
 
 @MainActor
 struct ComponentPanelResizeTests {
-    @Test func `component instances keep separate sizes for the same local panel ID`() {
+    @Test(arguments: [true, false])
+    func `component instances resize independently with visible or hidden handles`(showsHandle: Bool) {
         let harness = ApplicationHarness(root: Column {
-            PanelPair(title: "First")
-            PanelPair(title: "Second")
+            PanelPair(title: "First", showsHandle: showsHandle)
+            PanelPair(title: "Second", showsHandle: showsHandle)
         }, configuration: .init(mouseEnabled: true, mouseDragEnabled: true))
 
-        func edges() -> [Int?] {
+        let border: Character = showsHandle ? "┼" : "│"
+        func expectFrame(firstEdge: Int) {
             let frame = harness.preview(width: 32, height: 8)
-            return [0, 4].map { Array(frame[$0]).firstIndex(of: "┐") }
+            let edges = [0, 4].map { Array(frame[$0]).firstIndex(of: "┐") }
+            #expect(edges == [firstEdge, 11])
+            #expect(Array(frame[2])[firstEdge] == border)
         }
 
-        #expect(edges() == [11, 11])
-        harness.send(.mouse(.init(.press, column: 11, row: 1)))
-        harness.send(.mouse(.init(.release, column: 15, row: 1)))
-        #expect(edges() == [15, 11])
+        expectFrame(firstEdge: 11)
+        harness.send(.mouse(.init(.press, column: 11, row: 2)))
+        harness.send(.mouse(.init(.drag, column: 13, row: 2)))
+        expectFrame(firstEdge: 13)
+        harness.send(.mouse(.init(.release, column: 15, row: 2)))
+        expectFrame(firstEdge: 15)
         harness.invalidate()
-        #expect(edges() == [15, 11])
+        expectFrame(firstEdge: 15)
     }
 }
 
 @TerminalComponent
 private struct PanelPair: TerminalView {
     let title: String
+    let showsHandle: Bool
 
     var body: some TerminalView {
         Row {
-            WrappedPanel(title: title).resizable(id: "files", edge: .trailing, minimum: 8, preferredSize: 12)
+            WrappedPanel(title: title)
+                .resizable(id: "files", edge: .trailing, minimum: 8, preferredSize: 12, showsHandle: showsHandle)
             Text("Details").layoutSizing(width: .flexible(minimum: 8))
         }.height(.fixed(4))
     }

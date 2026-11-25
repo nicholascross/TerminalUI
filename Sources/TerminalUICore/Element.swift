@@ -59,6 +59,7 @@ public struct Element {
     package var hasExplicitWidth = false
     package var hasExplicitHeight = false
     package var panelResize: PanelResize?
+    package var showsPanelResizeHandle = true
     package var panelResizeDidEnd: (@MainActor (Int) -> Void)?
 
     public static func text(_ value: String) -> Self { .init(kind: .text(value)) }
@@ -81,14 +82,16 @@ public struct Element {
     public static func panel(title: String, content: Self) -> Self { .init(kind: .panel(title, content)) }
 
     /// Enables dragging one border of this panel in a row or column. Sizes include borders and padding.
+    /// Set `showsHandle` to false to keep the standard border while allowing dragging.
     /// Supply a saved `preferredSize` to restore it. A terminal host calls `onResize` after a changed size is committed.
     public func resizable(
         id: String, edge: PanelResizeEdge, minimum: Int = 0, maximum: Int? = nil,
-        preferredSize: Int? = nil, onResize: (@MainActor (Int) -> Void)? = nil,
+        preferredSize: Int? = nil, showsHandle: Bool = true, onResize: (@MainActor (Int) -> Void)? = nil,
     ) -> Self {
         guard case .panel = kind else { return self }
         var copy = self
         copy.panelResize = PanelResize(id: id, edge: edge, minimum: minimum, maximum: maximum, preferredSize: preferredSize)
+        copy.showsPanelResizeHandle = showsHandle
         copy.panelResizeDidEnd = onResize
         return copy
     }

@@ -514,12 +514,14 @@ final class FrameRenderer {
             }
             let hit = border.intersecting(geometry.clip).intersecting(clip)
             guard hit.width > 0, hit.height > 0 else { return nil }
-            let column = edge == .top ? hit.column + hit.width - 1 : hit.column + hit.width / 2
-            let row = hit.row + hit.height / 2
-            let x = column - mouseTranslation.column, y = row - mouseTranslation.row
-            var markerStyle = panel.element.styleOverride.applying(to: style)
-            if let cell = canvas.cell(atX: x, y: y) { markerStyle.background = cell.style.background }
-            canvas.write(glyph, x: x, y: y, style: markerStyle, clipWidth: 1)
+            if panel.element.showsPanelResizeHandle {
+                let column = edge == .top ? hit.column + hit.width - 1 : hit.column + hit.width / 2
+                let row = hit.row + hit.height / 2
+                let x = column - mouseTranslation.column, y = row - mouseTranslation.row
+                var markerStyle = panel.element.styleOverride.applying(to: style)
+                if let cell = canvas.cell(atX: x, y: y) { markerStyle.background = cell.style.background }
+                canvas.write(glyph, x: x, y: y, style: markerStyle, clipWidth: 1)
+            }
             return PanelResizeHandle(index: index, panel: panel, bounds: hit)
         }
         if !handles.isEmpty { node.mouse?.resize = StackResizeGeometry(allocation: allocation, handles: handles) }
