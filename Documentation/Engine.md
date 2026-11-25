@@ -59,6 +59,7 @@ Keep control IDs stable while they refer to the same content. The host retains f
 - Tab and back-tab traverse controls. Dialogs trap focus; Escape emits a dismissal request.
 - Editors insert newlines on Enter by default. With `.onSubmit("action")`, Enter emits that action and Shift+Enter inserts a newline when reported distinctly.
 - Lists and tables emit selection changes as navigation moves. `.onSubmit("action")` adds Enter activation; `ListRow(activationID:)` supplies a row-specific action.
+- `.multiSelectList(id:rows:selection:axis:)` takes a set of checked row IDs. Space and primary clicks emit `.selectionChanged(listID, rowID)`. Toggle the given ID in your set. Arrow keys move the highlight within the list and scroll along its axis.
 - Paste inserts text without activating controls. `.pasteTruncated` reports input exceeding the configured byte limit.
 
 Scroll views support arrows, Page Up/Down, Home and End. They reveal focused children, clamp after resizing and optionally follow the end of content with `followsEnd: true`.

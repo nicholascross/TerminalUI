@@ -67,6 +67,21 @@ public struct List: BuiltinView {
     }
 }
 
+/// A checkable list with keyboard and mouse navigation along either axis.
+public struct MultiSelectList: BuiltinView {
+    public typealias Body = Never
+    package let makeElement: () -> Element
+
+    public init(
+        id: String, rows: [ListRow], selection: Set<String>, axis: StackLayout.Axis = .vertical,
+        lineLimit: Int = 1, spacing: Int = 0,
+    ) {
+        self.makeElement = {
+            .multiSelectList(id: id, rows: rows, selection: selection, axis: axis, lineLimit: lineLimit, spacing: spacing)
+        }
+    }
+}
+
 public struct Table: BuiltinView {
     public typealias Body = Never
     package let makeElement: () -> Element

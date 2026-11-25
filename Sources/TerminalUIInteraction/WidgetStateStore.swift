@@ -15,6 +15,7 @@ package struct ViewportState: Equatable {
 package struct WidgetState: Equatable {
     package var editor = EditorState()
     package var viewport = ViewportState()
+    package var listCursor: String?
     package var panelSize: Int?
 }
 

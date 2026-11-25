@@ -103,6 +103,7 @@ package extension LayoutMeasurer {
         }
         switch element.kind {
         case .boundary: return preference(of: node.children[0], vertical: vertical, theme: theme)
+        case .list where element.listAxis == .horizontal: return vertical ? .content : .flexible()
         case .scroll, .list, .table, .spacer: return .flexible()
         case .field: return vertical ? .content : .flexible()
         case .panel, .dialog:

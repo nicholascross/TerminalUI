@@ -48,6 +48,23 @@ extension List {
     }
 }
 
+extension MultiSelectList {
+    public init(
+        id: String, rows: [ListRow], selection: Binding<Set<String>>, axis: StackLayout.Axis = .vertical,
+        lineLimit: Int = 1, spacing: Int = 0,
+    ) {
+        self.makeElement = {
+            let element = Element.multiSelectList(id: id, rows: rows, selection: selection.wrappedValue,
+                                                  axis: axis, lineLimit: lineLimit, spacing: spacing)
+            return bound(element, event: .selection, id: id, tracked: selection.tracksState) { rowID in
+                var selected = selection.wrappedValue
+                if !selected.insert(rowID).inserted { selected.remove(rowID) }
+                selection.wrappedValue = selected
+            }
+        }
+    }
+}
+
 extension Table {
     public init(id: String, columns: [TableColumn], rows: [TableRow], selection: Binding<String?>, bordered: Bool = false) {
         self.makeElement = {

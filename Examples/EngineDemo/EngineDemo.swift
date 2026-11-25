@@ -7,9 +7,13 @@ final class EngineApplication: TerminalApplication {
     let host: TerminalHost
     var selection = "layout"
     var note = "Edit this in-memory note."
+    var selectedFormats: Set<String> = ["json"]
     let topics = [
         ListRow(id: "layout", title: "Layout"), ListRow(id: "input", title: "Input"),
         ListRow(id: "state", title: "State"),
+    ]
+    let formats = [
+        ListRow(id: "json", title: "JSON"), ListRow(id: "csv", title: "CSV"), ListRow(id: "html", title: "HTML"),
     ]
 
     init(host: TerminalHost) { self.host = host }
@@ -29,8 +33,16 @@ final class EngineApplication: TerminalApplication {
                     ]
                 ).height(.fill()),
                 .textField(id: "note", value: note),
+                .row(spacing: 1, [
+                    .panel(title: "Formats ↑/↓", content: MultiSelectList(
+                        id: "formats-vertical", rows: formats, selection: selectedFormats,
+                    )).width(.fixed(18)),
+                    .panel(title: "Formats ←/→", content: MultiSelectList(
+                        id: "formats-horizontal", rows: formats, selection: selectedFormats, axis: .horizontal, spacing: 1,
+                    )).width(.fill()),
+                ]).height(.fixed(formats.count + 2)),
                 .button("Quit", id: "quit"),
-                .statusBar("Tab focus · ↑/↓ select · Ctrl-C quit"),
+                .statusBar("Tab focus · Arrows move · Space toggles formats · Ctrl-C quit"),
             ])
     }
 
@@ -46,6 +58,8 @@ final class EngineApplication: TerminalApplication {
     func handle(_ action: UIAction) {
         switch action {
         case .selectionChanged("topics", let id): selection = id
+        case .selectionChanged("formats-vertical", let id), .selectionChanged("formats-horizontal", let id):
+            if !selectedFormats.insert(id).inserted { selectedFormats.remove(id) }
         case .textChanged("note", let value): note = value
         case .activated("quit"), .unhandledKey(.controlC): host.stop()
         default: break

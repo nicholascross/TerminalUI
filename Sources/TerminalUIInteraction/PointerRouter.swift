@@ -456,6 +456,11 @@ package final class PointerRouter {
         case let .field(id, value, _, multiline):
             focus.setFocus(id)
             placeCaret(mouse, node: node, id: id, value: value, multiline: multiline)
+        case let .list(id, rows, _) where element.multiSelection != nil:
+            focus.setFocus(id)
+            guard let row = rows.first(where: { $0.id == item }) else { return .rebuild(nil) }
+            states["list:" + id].listCursor = row.id
+            return .rebuild(row.isEnabled ? .selectionChanged(id, row.id) : nil)
         case let .list(id, _, _), let .table(id, _, _, _, _):
             focus.setFocus(id)
             return .rebuild(item.map { .selectionChanged(id, $0) })
@@ -467,7 +472,7 @@ package final class PointerRouter {
     private func releaseMouse(_ mouse: MouseEvent, on node: LayoutNode, item: String?, theme: Theme) -> InteractionOutcome {
         switch node.element.kind {
         case let .button(_, id): return .rebuild(.activated(id))
-        case let .list(_, rows, _):
+        case let .list(_, rows, _) where node.element.multiSelection == nil:
             guard let row = rows.first(where: { $0.id == item }), row.isEnabled, let action = row.activationID else { return .unchanged }
             return .rebuild(.activated(action))
         case let .custom(widget):

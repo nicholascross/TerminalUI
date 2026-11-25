@@ -8,6 +8,8 @@ swift run EngineDemo
 
 Tab moves between controls, arrows select topics and scroll details, and Ctrl-C quits. Mouse input is enabled; use `--no-mouse` to preserve normal terminal text selection.
 
-[EngineDemo.swift](EngineDemo.swift) shows how to compose a topic list, scrolling detail pane, text field and Quit button. Its action handler applies text and selection changes to application values, while the host retains focus, caret position and scrolling through stable control IDs.
+The two Formats lists share the same checked IDs. Use Up/Down in the vertical list or Left/Right in the horizontal list, then press Space to toggle the highlighted format. You can also click a format in either list and see both lists update.
+
+[EngineDemo.swift](EngineDemo.swift) shows how to compose lists, a scrolling detail pane, a text field and a Quit button. Its action handler applies text and selection changes to application values, while the host retains focus, caret position and scrolling through stable control IDs.
 
 See [engine and custom controls](../../Documentation/Engine.md) for the API and [architecture and development](../../Documentation/Architecture.md#repository-checks) for validation commands.

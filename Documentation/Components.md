@@ -69,6 +69,7 @@ State assignments are synchronous; rendering updates are scheduled automatically
 | `Text`, `Paragraph` | Single-line labels and wrapped text. |
 | `TextField`, `TextEditor` | Single-line and multiline input. |
 | `List`, `Table` | Selectable rows, with optional submission actions. |
+| `MultiSelectList` | Checkable rows arranged vertically or horizontally. |
 | `Tabs`, `MenuBar` | Persistent choices and pane navigation. |
 | `Menu`, `Dialog` | Searchable commands and modal content. |
 | `Button`, `Progress`, `StatusBar` | Actions, progress and status. |
@@ -79,6 +80,27 @@ Attach `.onActivate { ... }` to buttons and `.onSubmit { ... }` to input or coll
 Buttons need an explicit `id:` only when you need to look them up or address a named action.
 
 `List` and `Table` manage selection locally when you omit `selection:`. Pass a binding when another view needs the selected value. `initialSelection:` seeds local selection when the control first appears.
+
+### Multi-select lists
+
+`MultiSelectList` stores checked row IDs in a `Set<String>`. Give each row a unique ID. Use a binding to share the set with other views, or use `initialSelection:` to seed local state.
+
+```swift
+@TerminalComponent
+struct ExportFormats: TerminalView {
+    @State private var formats: Set<String> = ["json"]
+
+    var body: some TerminalView {
+        MultiSelectList(id: "formats", rows: [
+            ListRow(id: "json", title: "JSON"),
+            ListRow(id: "csv", title: "CSV"),
+            ListRow(id: "html", title: "HTML"),
+        ], selection: $formats, axis: .horizontal, spacing: 1)
+    }
+}
+```
+
+Use Up and Down in the default vertical layout, or Left and Right in the horizontal layout. Space or a primary click toggles an enabled row. Home, End, and Page Up/Down move the highlight, and the list scrolls along its axis as needed. Enter runs a row's `activationID` or the list's submit action when supplied.
 
 ### Notifications
 

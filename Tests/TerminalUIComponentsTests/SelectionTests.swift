@@ -31,8 +31,60 @@ private struct Selections: TerminalView {
     }
 }
 
+@TerminalComponent
+private struct MultiSelections: TerminalView {
+    @State private var selected: Set<String> = ["a"]
+    let axis: TerminalUI.StackLayout.Axis
+
+    var body: some TerminalView {
+        Column {
+            TerminalUI.MultiSelectList(id: "choices", rows: [
+                ListRow(id: "a", title: "Alpha"),
+                ListRow(id: "b", title: "Beta"),
+                ListRow(id: "locked", title: "Locked", isEnabled: false),
+            ], selection: $selected, axis: axis)
+            Text("Selected \(selected.sorted().joined(separator: ","))")
+        }
+    }
+}
+
 @MainActor
 struct SelectionTests {
+    @Test(arguments: [TerminalUI.StackLayout.Axis.vertical, .horizontal])
+    func `multi-select bindings update from space and mouse in either orientation`(axis: TerminalUI.StackLayout.Axis) {
+        let app = ApplicationHarness(root: MultiSelections(axis: axis), configuration: .init(mouseEnabled: true))
+        let forward: KeyEvent = axis == .vertical ? .down : .right
+        #expect(app.preview().first?.contains("> [x] Alpha") == true)
+
+        app.send(forward)
+        let moved = app.preview()
+        #expect(moved.contains { $0.contains("> [ ] Beta") })
+        #expect(moved.contains { $0.hasPrefix("Selected a") })
+
+        app.send(.character(" "))
+        #expect(app.preview().contains { $0.hasPrefix("Selected a,b") })
+        app.send(forward)
+        app.send(.character(" "))
+        #expect(app.preview().contains { $0.hasPrefix("Selected a,b") })
+
+        app.send(.mouse(.init(.press, column: 3, row: 0)))
+        app.send(.mouse(.init(.release, column: 3, row: 0)))
+        #expect(app.preview().contains { $0.hasPrefix("Selected b") })
+    }
+
+    @Test func `multi-select lists retain local selection across previews`() {
+        let app = ApplicationHarness(root: TerminalUI.MultiSelectList(id: "choices", rows: [
+            ListRow(id: "a", title: "Alpha"), ListRow(id: "b", title: "Beta"),
+        ], initialSelection: ["b"]))
+        #expect(app.preview()[1].contains("[x] Beta"))
+        app.send(.character(" "))
+        #expect(app.preview()[0].contains("[x] Alpha"))
+        #expect(app.preview()[1].contains("[x] Beta"))
+        app.send(.down)
+        app.send(.character(" "))
+        #expect(app.preview()[1].contains("> [ ] Beta"))
+    }
+
     @Test func `host invalidation preserves a drag in a declarative no-wrap paragraph`() {
         let source = ViewPresentation(root: Column {
             TerminalUI.Paragraph("abcdefghij\nsecond").wrapping(false).textSelection()

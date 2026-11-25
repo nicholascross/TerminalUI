@@ -37,6 +37,13 @@ public func TextEditor(id: String, value: String, placeholder: String = "") -> E
 public func List(id: String, rows: [ListRow], selection: String?, lineLimit: Int = 1, rowSpacing: Int = 0) -> Element {
     .list(id: id, rows: rows, selection: selection, lineLimit: lineLimit, rowSpacing: rowSpacing)
 }
+// swiftlint:disable:next identifier_name
+public func MultiSelectList(
+    id: String, rows: [ListRow], selection: Set<String>, axis: StackLayout.Axis = .vertical,
+    lineLimit: Int = 1, spacing: Int = 0,
+) -> Element {
+    .multiSelectList(id: id, rows: rows, selection: selection, axis: axis, lineLimit: lineLimit, spacing: spacing)
+}
 public func Table(id: String, columns: [TableColumn], rows: [TableRow], selection: String?, bordered: Bool = false) -> Element {
     .table(id: id, columns: columns, rows: rows, selection: selection, bordered: bordered)
 }

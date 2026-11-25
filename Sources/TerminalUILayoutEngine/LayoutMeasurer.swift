@@ -55,9 +55,17 @@ package struct LayoutMeasurer {
                 multiline ? max(1, textLayouts.cache.layout(text, width: available).lines.count) : 1,
             )
         case let .list(_, rows, _):
-            let heights = rows.map { min(element.listLineLimit, textLayouts.cache.layout($0.displayTitle, width: max(1, available - 2)).lines.count) }
-            measured = (min(available, (rows.map { metrics.cellLength($0.displayTitle) }.max() ?? 0) + 2),
-                        max(1, min(4096, heights.reduce(0, +) + max(0, rows.count - 1) * element.listRowSpacing)))
+            let prefixWidth = element.listPrefixWidth
+            let widths = rows.map { min(available, metrics.cellLength($0.displayTitle) + prefixWidth) }
+            let heights = rows.map {
+                min(element.listLineLimit, textLayouts.cache.layout($0.displayTitle, width: max(1, available - prefixWidth)).lines.count)
+            }
+            let spacing = max(0, rows.count - 1) * element.listRowSpacing
+            if element.listAxis == .horizontal {
+                measured = (min(available, max(prefixWidth, widths.reduce(0, +) + spacing)), max(1, heights.max() ?? 0))
+            } else {
+                measured = (widths.max() ?? min(available, prefixWidth), max(1, min(4096, heights.reduce(0, +) + spacing)))
+            }
         case let .table(_, _, rows, _, bordered):
             measured = (available, min(4096, rows.count + (bordered ? 4 : 1)))
         case .component: preconditionFailure("Resolve components with ComponentApplication before rendering")

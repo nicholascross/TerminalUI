@@ -144,7 +144,8 @@ package final class LayoutNode {
         case let (.field(_, old, oldPlaceholder, oldMultiline), .field(_, new, newPlaceholder, newMultiline)):
             return old == new && oldPlaceholder == newPlaceholder && oldMultiline == newMultiline
         case let (.list(_, old, _), .list(_, new, _)):
-            return element.listLineLimit == next.listLineLimit && element.listRowSpacing == next.listRowSpacing
+            return element.listAxis == next.listAxis && element.listPrefixWidth == next.listPrefixWidth
+                && element.listLineLimit == next.listLineLimit && element.listRowSpacing == next.listRowSpacing
                 && old.count == new.count && zip(old, new).allSatisfy { $0.displayTitle == $1.displayTitle }
         case let (.table(_, _, old, _, oldBorder), .table(_, _, new, _, newBorder)):
             return old.count == new.count && oldBorder == newBorder

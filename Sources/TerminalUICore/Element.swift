@@ -51,6 +51,9 @@ public struct Element {
     package var menuActivationObservers: [@MainActor () -> Void] = []
     package var listLineLimit = 1
     package var listRowSpacing = 0
+    package var listAxis: StackLayout.Axis = .vertical
+    package var multiSelection: Set<String>?
+    package var listPrefixWidth: Int { multiSelection == nil ? 2 : 6 }
     package var followsEnd = false
     package var keyActions: [(key: KeyEvent, actionID: String)] = []
     package var menuShortcutItems: [MenuItem] = []
@@ -124,6 +127,17 @@ public struct Element {
         var element = Self(kind: .list(id, rows, selection))
         element.listLineLimit = min(4096, max(1, lineLimit))
         element.listRowSpacing = min(4096, max(0, rowSpacing))
+        return element
+    }
+
+    /// Displays checkable rows along an axis. Space and primary clicks emit `.selectionChanged` with the toggled row ID.
+    public static func multiSelectList(
+        id: String, rows: [ListRow], selection: Set<String>, axis: StackLayout.Axis = .vertical,
+        lineLimit: Int = 1, spacing: Int = 0,
+    ) -> Self {
+        var element = list(id: id, rows: rows, selection: nil, lineLimit: lineLimit, rowSpacing: spacing)
+        element.multiSelection = selection
+        element.listAxis = axis
         return element
     }
 
