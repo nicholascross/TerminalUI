@@ -13,20 +13,20 @@ struct ComponentBehaviorTests {
         #expect(engine.handle(.enter, in: empty) == .unhandledKey(.enter))
     }
 
-    @Test func tabsUseControlledSelectionAndKeyboardNavigation() {
+    @Test func segmentedPickerUsesControlledSelectionAndKeyboardNavigation() {
         let engine = UIEngine()
         let tabs = [Tab(id: "a", title: "Alpha"), Tab(id: "b", title: "Beta"), Tab(id: "c", title: "Gamma")]
-        let view = Element.tabs(id: "sections", tabs: tabs, selection: "a")
+        let view = Element.segmentedPicker(id: "sections", tabs: tabs, selection: "a")
         #expect(engine.render(view, width: 20, height: 1)[0].contains(">*Alpha"))
         #expect(engine.handle(.right, in: view) == .selectionChanged("sections", "b"))
         #expect(engine.handle(.left, in: view) == nil)
-        let updated = Element.tabs(id: "sections", tabs: tabs, selection: "c")
+        let updated = Element.segmentedPicker(id: "sections", tabs: tabs, selection: "c")
         #expect(engine.render(updated, width: 8, height: 1)[0].contains("Gamma"))
         #expect(engine.handle(.home, in: updated) == .selectionChanged("sections", "a"))
         #expect(engine.handle(.end, in: updated) == nil)
         #expect(engine.handle(.enter, in: updated) == .unhandledKey(.enter))
         #expect(engine.handle(.right, in: view.enabled(false)) == .unhandledKey(.right))
-        #expect(engine.handle(.right, in: .tabs(id: "empty", tabs: [], selection: nil)) == .unhandledKey(.right))
+        #expect(engine.handle(.right, in: .segmentedPicker(id: "empty", tabs: [], selection: nil)) == .unhandledKey(.right))
     }
 
     @Test func progressClampsAndHandlesNonFiniteValues() {

@@ -14,8 +14,13 @@ package struct MenuShortcutRouter {
         guard element.isVisible, element.isEnabled else { return nil }
         var remainingDialogID = dialogID
         if case let .dialog(id, _, _) = element.kind, id == dialogID { remainingDialogID = nil }
-        if remainingDialogID == nil, let item = element.menuShortcutItems.first(where: { $0.globalShortcuts.contains(key) }) {
-            return .rebuild(action: item.unavailableReason == nil ? .activated(item.id) : nil)
+        if remainingDialogID == nil {
+            if let item = element.menuShortcutItems.first(where: { $0.globalShortcuts.contains(key) }) {
+                return .rebuild(action: item.unavailableReason == nil ? .activated(item.id) : nil)
+            }
+            if let id = element.controlID, let shortcut = element.selectionShortcuts.first(where: { $0.key == key }) {
+                return .rebuild(action: shortcut.value.map { .selectionChanged(id, $0) })
+            }
         }
         let children: [Element] = if case let .overlay(_, top) = element.kind, remainingDialogID == nil {
             [top]

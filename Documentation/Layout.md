@@ -63,11 +63,38 @@ Most views need no explicit dimensions.
 | Text field, editor | Flexible | Content |
 | List, table, scroll view | Flexible | Flexible |
 | Panel, dialog | Child size plus borders and padding | Child size plus borders and padding |
-| Menu bar, tabs, status bar, divider | Flexible | One row |
+| Menu bar, segmented picker, status bar, divider | Flexible | One row |
 
 Rows and columns expand in a dimension when their content needs flexible space there. Content-only arrangements remain compact. Hidden children take no space; disabled children keep their space.
 
 Panels forward their child's sizing preferences, including decoration. An explicit size on a panel applies to the whole panel, including borders and padding.
+
+## Tabbed panels
+
+Pass a selection binding and declare pages with `PanelTab`. The tabs share the top border with the title, and the selected page starts on the first row inside the border.
+
+```swift
+@TerminalComponent
+struct Inspector: TerminalView {
+    @State private var selection = "details"
+
+    var body: some TerminalView {
+        Panel("Inspector", selection: $selection) {
+            PanelTab("Details", id: "details") {
+                Text("Selected file details")
+            }
+            .keyboardShortcut(.altCharacter("1"))
+
+            PanelTab("History", id: "history") {
+                Text("Recent changes")
+            }
+            .keyboardShortcut(.altCharacter("2"))
+        }
+    }
+}
+```
+
+Click a label or use Left and Right while the panel has focus. Tab moves through the active page's controls. The panel itself can receive focus when the page has no focusable controls. A focused control such as an editor gets first use of the arrow keys. A tab's `.keyboardShortcut` works throughout the active screen or dialog. Inactive pages stay mounted, so switching back restores their local state. Use unique tab IDs within each panel. If the selection is missing, the panel displays the first available page.
 
 ## Controlling dimensions
 

@@ -70,12 +70,14 @@ State assignments are synchronous; rendering updates are scheduled automatically
 | `TextField`, `TextEditor` | Single-line and multiline input. |
 | `List`, `Table` | Selectable rows, with optional submission actions. |
 | `MultiSelectList` | Checkable rows arranged vertically or horizontally. |
-| `Tabs`, `MenuBar` | Persistent choices and pane navigation. |
+| `SegmentedPicker`, `MenuBar` | Persistent choices and pane navigation. |
 | `Menu`, `Dialog` | Searchable commands and modal content. |
 | `Button`, `Progress`, `StatusBar` | Actions, progress and status. |
 | `Banner`, `choiceDialog` | In-layout notifications and compact modal choices. |
 
 Attach `.onActivate { ... }` to buttons and `.onSubmit { ... }` to input or collection controls. An editor with a submit handler uses Enter to submit and Shift+Enter for a newline when the terminal distinguishes those keys. Multiline paste inserts text without submitting.
+
+Use `SegmentedPicker` for standalone horizontal selection. It takes the same `id:`, `tabs:`, and `selection:` arguments as the deprecated `Tabs` name. To associate each tab with a page inside a panel, use [`PanelTab`](Layout.md#tabbed-panels).
 
 Buttons need an explicit `id:` only when you need to look them up or address a named action.
 

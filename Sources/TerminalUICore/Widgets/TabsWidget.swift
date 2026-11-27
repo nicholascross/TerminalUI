@@ -3,21 +3,47 @@ struct TabsWidget: CustomWidget {
     let id: String?
     let tabs: [Tab]
     let selection: String?
+    var headerShortcutHints: [String: String]? = nil
     var isFocusable: Bool { !tabs.isEmpty }
+    var selectedLabelWidth: Int {
+        tabs.first(where: { $0.id == selection }).map { min(4096, width(of: $0.title) + 2) } ?? 0
+    }
 
     func measure(context: WidgetMeasureContext) -> WidgetSize {
-        let width = tabs.reduce(0) { min(4096, $0 + min(4096, $1.title.prefix(4096).reduce(3) { $0 + max(1, CellWidth.width(of: $1)) })) }
-        return WidgetSize(width: min(context.width, width), height: 1)
+        let width = totalWidth(of: visibleLabels(width: context.width, focused: false))
+        return WidgetSize(width: min(4096, context.width, width), height: 1)
     }
 
-    private func labels(focused: Bool) -> [String] {
+    private func labels(focused: Bool, includeHints: Bool = false) -> [String] {
         let focusID = tabs.first(where: { $0.id == selection })?.id ?? tabs.first?.id
-        return tabs.map { (focused && $0.id == focusID ? ">" : " ") +
-            ($0.id == selection ? "*" : " ") + $0.title + " " }
+        return tabs.map { tab in
+            let selected = tab.id == selection
+            let hasFocus = focused && tab.id == focusID
+            guard let headerShortcutHints else {
+                return (hasFocus ? ">" : " ") + (selected ? "*" : " ") + tab.title + " "
+            }
+            let hint = includeHints ? headerShortcutHints[tab.id].map { " " + $0 } ?? "" : ""
+            return " " + tab.title + hint + " "
+        }
     }
 
-    private func itemLayout(width available: Int, focused: Bool) -> [(index: Int, column: Int, width: Int)] {
-        let widths = labels(focused: focused).map { $0.prefix(4096).reduce(0) { $0 + max(1, CellWidth.width(of: $1)) } }
+    private func width(of label: String) -> Int {
+        label.prefix(4096).reduce(0) { $0 + max(1, CellWidth.width(of: $1)) }
+    }
+
+    private func totalWidth(of labels: [String]) -> Int {
+        labels.reduce(0) { min(4097, $0 + width(of: $1)) }
+    }
+
+    private func visibleLabels(width available: Int, focused: Bool) -> [String] {
+        let hintedLabels = labels(focused: focused, includeHints: true)
+        return headerShortcutHints != nil && totalWidth(of: hintedLabels) > available
+            ? labels(focused: focused) : hintedLabels
+    }
+
+    private func itemLayout(width available: Int, focused: Bool) -> [(index: Int, column: Int, width: Int, label: String)] {
+        let labels = visibleLabels(width: available, focused: focused)
+        let widths = labels.map { width(of: $0) }
         let selectedIndex = tabs.firstIndex { $0.id == selection } ?? 0
         var start = 0
         var used = 0
@@ -34,7 +60,7 @@ struct TabsWidget: CustomWidget {
         return (start..<tabs.count).compactMap { index in
             defer { column += widths[index] }
             guard column < available else { return nil }
-            return (index, column, min(widths[index], available - column))
+            return (index, column, min(widths[index], available - column), labels[index])
         }
     }
 
@@ -51,11 +77,10 @@ struct TabsWidget: CustomWidget {
     }
 
     func draw(in canvas: inout Canvas, context: WidgetDrawContext) {
-        let labels = labels(focused: context.focused)
         for entry in itemLayout(width: canvas.width, focused: context.focused) {
             let style = !context.enabled ? context.theme.disabled :
                 (tabs[entry.index].id == selection ? context.theme.selection : context.style)
-            canvas.write(labels[entry.index], x: entry.column, y: 0, style: style)
+            canvas.write(entry.label, x: entry.column, y: 0, style: style, clipWidth: entry.width)
         }
     }
 

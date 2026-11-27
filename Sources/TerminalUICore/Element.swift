@@ -6,7 +6,7 @@ public struct Element {
         case styledParagraph([TextSpan])
         case column(Int, [Element])
         case row(Int, [Element])
-        case panel(String, Element)
+        case panel(String, Element, header: Element?)
         case button(String, String)
         case field(String, String, String, Bool)
         case list(String, [ListRow], String?)
@@ -60,11 +60,13 @@ public struct Element {
     package var keyActions: [(key: KeyEvent, actionID: String, hint: String?)] = []
     package var shortcutHints = ""
     package var menuShortcutItems: [MenuItem] = []
+    package var selectionShortcuts: [(key: KeyEvent, value: String?)] = []
     package var layoutWidth: LayoutPreference = .automatic
     package var layoutHeight: LayoutPreference = .automatic
     package var hasExplicitWidth = false
     package var hasExplicitHeight = false
     package var panelResize: PanelResize?
+    package var panelTabLabelWidth = 0
     package var showsPanelResizeHandle = true
     package var panelResizeDidEnd: (@MainActor (Int) -> Void)?
 
@@ -85,7 +87,11 @@ public struct Element {
     public static func statusBar(_ value: String) -> Self { .text(value).role(.secondary) }
     public static func column(spacing: Int = 0, _ children: [Self]) -> Self { .init(kind: .column(max(0, spacing), children)) }
     public static func row(spacing: Int = 0, _ children: [Self]) -> Self { .init(kind: .row(max(0, spacing), children)) }
-    public static func panel(title: String, content: Self) -> Self { .init(kind: .panel(title, content)) }
+    public static func panel(title: String, content: Self) -> Self { panel(title: title, content: content, header: nil) }
+
+    package static func panel(title: String, content: Self, header: Self?) -> Self {
+        .init(kind: .panel(title, content, header: header))
+    }
 
     /// Enables dragging one border of this panel in a row or column. Sizes include borders and padding.
     /// Set `showsHandle` to false to keep the standard border while allowing dragging.
@@ -110,8 +116,21 @@ public struct Element {
         return element
     }
     /// Switch sections with Left/Right or Home/End; selection remains application-owned.
-    public static func tabs(id: String, tabs: [Tab], selection: String?) -> Self {
+    public static func segmentedPicker(id: String, tabs: [Tab], selection: String?) -> Self {
         .custom(TabsWidget(id: id, tabs: tabs, selection: selection))
+    }
+
+    package static func panelTabStrip(id: String, tabs: [Tab], selection: String, shortcutHints: [String: String]) -> Self {
+        let strip = TabsWidget(id: id, tabs: tabs, selection: selection, headerShortcutHints: shortcutHints)
+        var element = Self.custom(strip)
+        element.allowsFocus = false
+        element.panelTabLabelWidth = strip.selectedLabelWidth
+        return element
+    }
+
+    @available(*, deprecated, renamed: "segmentedPicker(id:tabs:selection:)")
+    public static func tabs(id: String, tabs: [Tab], selection: String?) -> Self {
+        segmentedPicker(id: id, tabs: tabs, selection: selection)
     }
     /// A passive, textual percentage. Values are clamped to 0...1; non-finite values display 0%.
     public static func progress(_ value: Double) -> Self {

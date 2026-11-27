@@ -293,15 +293,29 @@ final class FrameRenderer {
             UIEvaluationPhase.perform("painting") { painters.custom.draw(context: context, canvas: &canvas) }
         case .divider: write(String(repeating: theme.borders.horizontal, count: contentWidth), 0, style: resolved(.border))
         case .spacer: break
-        case let .panel(title, _), let .dialog(_, title, _):
-            let child = node.children[0]
+        case let .panel(title, _, _), let .dialog(_, title, _):
+            let child = node.children[node.children.count - 1]
             let borderRole: TextRole = if case .dialog = element.kind { .dialog } else { .border }
-            let borderStyle = resolved(borderRole, state: tree.containsFocus(element, id: focusedID) ? .activeBorder : nil)
+            let panelFocused = tree.containsFocus(element, id: focusedID)
+            let borderStyle = resolved(borderRole, state: panelFocused ? .activeBorder : nil)
             let horizontal = String(repeating: theme.borders.horizontal, count: max(0, contentWidth - 2))
-            write(theme.borders.topLeft + horizontal + (contentWidth > 1 ? theme.borders.topRight : ""), 0, style: borderStyle)
-            if contentWidth > 4 {
-                let marker = tree.containsFocus(child.element, id: focusedID) ? ">" : " "
-                canvas.write(marker + title + " ", x: originX + 1, y: originY, style: resolved(.heading), clipWidth: contentWidth - 2)
+            // A scroll repaint reuses the title and tabs from the previous frame.
+            if remainingPath == nil {
+                write(theme.borders.topLeft + horizontal + (contentWidth > 1 ? theme.borders.topRight : ""), 0, style: borderStyle)
+                let marker = panelFocused ? ">" : " "
+                if let header = node.panelHeader, contentWidth > 2 {
+                    let available = contentWidth - 2
+                    let titleWidth = min(metrics.cellLength(title), max(0, available - header.element.panelTabLabelWidth - 3))
+                    let offset = titleWidth == 0 ? 0 : titleWidth + 3
+                    if titleWidth > 0 {
+                        write(marker + metrics.truncate(title, width: titleWidth) + " ", 0, 1, style: resolved(.heading))
+                    }
+                    let headerWidth = measurement.measure(header, width: available - offset, theme: theme).0
+                    paint(header, x: originX + 1 + offset, y: originY, width: headerWidth, height: 1,
+                          canvas: &canvas, environment: environment, inherited: descendants, enabled: active)
+                } else if contentWidth > 4 {
+                    canvas.write(marker + title + " ", x: originX + 1, y: originY, style: resolved(.heading), clipWidth: contentWidth - 2)
+                }
             }
             if contentHeight > 1 {
                 write(

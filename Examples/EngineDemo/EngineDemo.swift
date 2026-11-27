@@ -28,8 +28,12 @@ final class EngineApplication: TerminalApplication {
                     [
                         .panel(title: "Topics", content: .list(id: "topics", rows: topics, selection: selection))
                             .width(.fixed(18)),
-                        .panel(title: "Details", content: .scrollView(id: "details", content: .paragraph(description)))
-                            .width(.fill()),
+                        .panel(title: "Details", content: .column([
+                            SegmentedPicker(
+                                id: "topic-picker", tabs: topics.map { Tab(id: $0.id, title: $0.title) }, selection: selection,
+                            ),
+                            .scrollView(id: "details", content: .paragraph(description)).height(.fill()),
+                        ])).width(.fill()),
                     ]
                 ).height(.fill()),
                 .textField(id: "note", value: note),
@@ -57,7 +61,7 @@ final class EngineApplication: TerminalApplication {
 
     func handle(_ action: UIAction) {
         switch action {
-        case .selectionChanged("topics", let id): selection = id
+        case .selectionChanged("topics", let id), .selectionChanged("topic-picker", let id): selection = id
         case .selectionChanged("formats-vertical", let id), .selectionChanged("formats-horizontal", let id):
             if !selectedFormats.insert(id).inserted { selectedFormats.remove(id) }
         case .textChanged("note", let value): note = value

@@ -109,7 +109,7 @@ Add padding, alignment and text styles where you need them. Layouts adjust to th
 
 Extract any part of a screen into a `TerminalView` with a `body: some TerminalView`. Keep local values in `@State` and use `@Binding` when views share editable data.
 
-Add lists, tables, tabs or searchable menus as your application grows. Controls support keyboard navigation and callbacks for actions such as activating a button or submitting text.
+Add lists, tables, segmented pickers, tabbed panels or searchable menus as your application grows. Controls support keyboard navigation and callbacks for actions such as activating a button or submitting text.
 
 ![A searchable command menu for navigating between panes](Documentation/Images/layout-commands.png)
 

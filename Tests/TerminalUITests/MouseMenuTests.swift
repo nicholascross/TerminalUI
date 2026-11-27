@@ -69,7 +69,7 @@ struct MouseMenuTests {
         #expect(engine.handleMouseEvent(.init(.press, column: 3, row: 0)).action == .selectionChanged("bar", "two"))
         _ = engine.render(bar, width: 8, height: 1)
         #expect(engine.handleMouseEvent(.init(.release, column: 3, row: 0)).action == .activated("two"))
-        let tabs = Element.tabs(id: "tabs", tabs: [Tab(id: "one", title: "One"), Tab(id: "two", title: "Two")], selection: "one")
+        let tabs = Element.segmentedPicker(id: "tabs", tabs: [Tab(id: "one", title: "One"), Tab(id: "two", title: "Two")], selection: "one")
         _ = engine.render(tabs, width: 16, height: 1)
         #expect(engine.handleMouseEvent(.init(.press, column: 8, row: 0)).action == .selectionChanged("tabs", "two"))
     }

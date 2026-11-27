@@ -49,7 +49,7 @@ extension TerminalView {
     }
 }
 
-private extension KeyEvent {
+extension KeyEvent {
     var focusedShortcutLabel: String? {
         switch self {
         case .tab, .backTab, .escape, .paste: nil

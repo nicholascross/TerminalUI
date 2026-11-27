@@ -42,6 +42,10 @@ struct TargetedRepaintTests {
             .column([.text("header"), scroll, .text("footer")]).background(.blue),
             .row([.text("left").width(.fixed(6)), scroll.width(.fill())]).padding(.all(1)),
             .panel(title: "Panel", content: scroll.padding(.all(1))).background(.red),
+            .panel(title: "Tabbed", content: scroll, header: .panelTabStrip(
+                id: "tabs", tabs: [.init(id: "one", title: "One"), .init(id: "two", title: "Two")],
+                selection: "one", shortcutHints: [:],
+            )),
             .scrollView(id: "outer", content: .column([
                 .text("header"), scroll, .paragraph("tail\nmore\nlast"),
             ]), showsScrollbar: showsScrollbar).height(.fixed(4)),

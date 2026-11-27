@@ -120,10 +120,15 @@ public struct Progress: BuiltinView {
     public init(_ value: Double) { self.makeElement = { .progress(value) } }
 }
 
-public struct Tabs: BuiltinView {
+public struct SegmentedPicker: BuiltinView {
     public typealias Body = Never
     package let makeElement: () -> Element
     public init(id: String, tabs: [Tab], selection: String?) {
-        self.makeElement = { .tabs(id: id, tabs: tabs, selection: selection).layoutSizing(width: .flexible(), height: .fixed(1)) }
+        self.makeElement = {
+            .segmentedPicker(id: id, tabs: tabs, selection: selection).layoutSizing(width: .flexible(), height: .fixed(1))
+        }
     }
 }
+
+@available(*, deprecated, renamed: "SegmentedPicker")
+public typealias Tabs = SegmentedPicker

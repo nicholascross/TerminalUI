@@ -4,6 +4,10 @@ import TerminalUIText
 /// Retains intrinsic measurements while a rebuilt element tree has the same layout inputs.
 /// Custom widgets are measured anew when the tree is rebuilt because their state and theme can affect size.
 package final class LayoutNode {
+    package var panelHeader: LayoutNode? {
+        if case .panel(_, _, .some) = element.kind { return children.first }
+        return nil
+    }
     package private(set) var element: Element
     package private(set) var children: [LayoutNode]
     package weak var textLayout: TextLayoutCache.Entry?

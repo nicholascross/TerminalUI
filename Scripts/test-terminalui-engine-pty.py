@@ -15,6 +15,8 @@ for arguments in [(), ('--no-mouse',)]:
         session.wait('TerminalUI Engine')
         session.send(b'\x1b[B')
         session.wait('TerminalHost decodes input')
+        session.send(b'\t\x1b[C')
+        session.wait('The application applies text and selection changes')
         session.send(b'\t\t\x1b[200~!\x1b[201~')
         session.wait('Edit this in-memory note.!')
         session.stop(mouse='--no-mouse' not in arguments)

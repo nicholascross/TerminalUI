@@ -37,7 +37,15 @@ package struct KeyboardRouter {
 
     private func handleKey(_ key: KeyEvent, in root: Element, theme: Theme) -> UIEventResult {
         let active = tree.modal(root) ?? root
-        if let result = shortcuts.route(key, in: root, active: active) { return result }
+        if let result = shortcuts.route(key, in: root, active: active) {
+            if case let .selectionChanged(id, _) = result.action,
+               tree.tabbedPanel(in: active, matching: { panel, header in
+                   header.controlID == id && tree.containsFocus(panel, id: focus.focusedID)
+               }) != nil {
+                focus.focusPanelAfterSelection(id)
+            }
+            return result
+        }
         let controls = tree.focusables(active)
         guard !controls.isEmpty else {
             if case .escape = key, case let .dialog(id, _, _) = active.kind { return .rebuild(action: .dismissRequested(id)) }
@@ -62,7 +70,19 @@ package struct KeyboardRouter {
             }
             return .rebuild(action: .activated(binding.actionID))
         }
-        return handleControl(key, control: control, theme: theme)
+        let result = handleControl(key, control: control, theme: theme)
+        if (key == .left || key == .right), result.action == .unhandledKey(key),
+           let panel = tree.tabbedPanel(in: active, matching: { panel, _ in tree.containsFocus(panel, id: focus.focusedID) }),
+           case let .panel(_, _, header?) = panel.kind {
+            return handlePanelKey(key, header: header, theme: theme)
+        }
+        return result
+    }
+
+    private func handlePanelKey(_ key: KeyEvent, header: Element, theme: Theme) -> UIEventResult {
+        let result = handleControl(key, control: header, theme: theme)
+        if case let .selectionChanged(id, _) = result.action { focus.focusPanelAfterSelection(id) }
+        return result
     }
 
     private func handleControl(_ key: KeyEvent, control: Element, theme: Theme) -> UIEventResult {
@@ -74,6 +94,8 @@ package struct KeyboardRouter {
             return editor.handle(key, id: id, value: value, multiline: multiline)
         case .list, .table:
             return collection.handle(key, control: control)
+        case let .panel(_, _, header?):
+            return handlePanelKey(key, header: header, theme: theme)
         case let .custom(widget):
             switch widget.respond(to: key, context: WidgetEventContext(focused: true, theme: theme)) {
             case .unhandled: return .rebuild(action: .unhandledKey(key))

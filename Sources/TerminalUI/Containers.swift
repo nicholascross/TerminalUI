@@ -58,12 +58,33 @@ public struct Panel<Content: TerminalView>: PrimitiveView {
     public typealias Body = Never
     let title: String
     let content: Content
+    private let tabConfiguration: PanelTabConfiguration?
     public init(_ title: String, @ViewBuilder content: () -> Content) {
         self.title = title
         self.content = content()
+        self.tabConfiguration = nil
     }
+
+    /// Shows the selected page and places the tab strip beside the panel title.
+    public init(_ title: String, selection: Binding<String?>, @PanelTabBuilder content: () -> [PanelTab])
+    where Content == EmptyView {
+        self.title = title
+        self.content = EmptyView()
+        self.tabConfiguration = PanelTabConfiguration(title: title, tabs: content(), selection: selection)
+    }
+
+    public init(_ title: String, selection: Binding<String>, @PanelTabBuilder content: () -> [PanelTab])
+    where Content == EmptyView {
+        self.init(title, selection: selection.optionalSelection, content: content)
+    }
+
     package func lower(path: [CompositionAddress]) -> [Element] {
-        var element = Element.panel(title: title, content: rootElement(lowerView(content, path: path)))
+        var element: Element
+        if let tabConfiguration {
+            element = .component(ViewDescriptor(value: tabConfiguration))
+        } else {
+            element = .panel(title: title, content: rootElement(lowerView(content, path: path)))
+        }
         element.compositionPath = path
         return [element]
     }

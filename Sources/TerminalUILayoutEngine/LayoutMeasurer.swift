@@ -83,8 +83,9 @@ package struct LayoutMeasurer {
         case .spacer: measured = (0, 0)
         case .divider: measured = (1, 1)
         case .panel, .dialog:
-            let size = measure(node.children[0], width: max(1, available - 2), theme: theme)
-            measured = (min(4096, size.0 + 2), min(4096, size.1 + 2))
+            let size = measure(node.children[node.children.count - 1], width: max(1, available - 2), theme: theme)
+            let headerWidth = panelHeaderWidth(node, available: max(0, available - 2), theme: theme)
+            measured = (min(4096, max(size.0, headerWidth) + 2), min(4096, size.1 + 2))
         case .overlay: measured = measure(node.children[0], width: available, theme: theme)
         case let .column(spacing, _):
             let sizes = node.children.filter(\.element.isVisible).map { measure($0, width: available, theme: theme) }
@@ -100,5 +101,11 @@ package struct LayoutMeasurer {
             )
         }
         return measured
+    }
+
+    func panelHeaderWidth(_ node: LayoutNode, available: Int, theme: Theme) -> Int {
+        guard let header = node.panelHeader, case let .panel(title, _, _) = node.element.kind else { return 0 }
+        let titleWidth = title.isEmpty ? 0 : metrics.cellLength(String(title.prefix(4096))) + 3
+        return min(available, titleWidth + measure(header, width: max(1, available - titleWidth), theme: theme).0)
     }
 }

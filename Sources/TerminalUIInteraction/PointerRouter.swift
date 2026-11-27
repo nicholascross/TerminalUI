@@ -196,7 +196,7 @@ package final class PointerRouter {
             if mouse.kind == .press { pressedMouseTarget = nil }
             return .unchanged
         }
-        if mouse.kind == .press, !mouse.shift, !mouse.alt, !mouse.control, beginPanelDrag(at: mouse, on: path) {
+        if mouse.kind == .press, !mouse.shift, !mouse.alt, !mouse.control, beginPanelDrag(at: mouse, on: path, theme: theme) {
             return .unchanged
         }
         if mouse.kind == .press, !mouse.shift, !mouse.alt, !mouse.control,
@@ -226,15 +226,20 @@ package final class PointerRouter {
             pressedMouseTarget = target.element.controlID.map { ($0, item, activeModal) }
         }
         states.resumeAutomaticVisibility()
+        if let panel = path.dropLast().last, panel.panelHeader === target, item != nil, let id = target.element.controlID {
+            focus.focusPanelAfterSelection(id, keepCurrentFocus: tree.containsFocus(panel.element, id: focus.focusedID))
+        }
         return pressMouse(mouse, on: target, item: item, theme: theme)
     }
 
-    private func beginPanelDrag(at mouse: MouseEvent, on path: [LayoutNode]) -> Bool {
+    private func beginPanelDrag(at mouse: MouseEvent, on path: [LayoutNode], theme: Theme) -> Bool {
         for node in path.reversed() {
             guard let geometry = node.mouse, let resize = geometry.resize,
                   let handle = resize.handles.first(where: { handle in
                       handle.bounds.contains(mouse) && path.contains { $0 === handle.panel }
                   }), let panel = handle.panel.element.panelResize else { continue }
+            if panel.edge == .top, let tabStrip = handle.panel.panelHeader, path.last === tabStrip,
+               mouseItem(tabStrip, at: mouse, theme: theme) != nil { continue }
             panelDrag = PanelDrag(node: node, bounds: geometry.bounds, index: handle.index, resize: panel,
                                   initial: resize.allocation, previous: node.panelResizeAllocation,
                                   start: resizeCoordinate(mouse, edge: panel.edge), lastSize: resize.allocation.sizes[handle.index])
@@ -450,7 +455,7 @@ package final class PointerRouter {
             if !controls.contains(where: { $0.0 == focus.focusedID }), let first = controls.first { focus.setFocus(first.0) }
         case let .custom(widget):
             let context = mouseContext(node, theme: theme)
-            if widget.isFocusable { focus.setFocus(widget.id) }
+            if let id = element.focusableControlID { focus.setFocus(id) }
             guard item != nil else { return .rebuild(nil) }
             return mouseResponse(widget.respond(to: localMouse(mouse, on: node), context: context))
         case let .field(id, value, _, multiline):

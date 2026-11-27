@@ -78,11 +78,12 @@ extension Table {
     }
 }
 
-extension Tabs {
+extension SegmentedPicker {
     public init(id: String, tabs: [Tab], selection: Binding<String?>) {
         self.makeElement = {
             bound(
-                .tabs(id: id, tabs: tabs, selection: selection.wrappedValue).layoutSizing(width: .flexible(), height: .fixed(1)),
+                .segmentedPicker(id: id, tabs: tabs, selection: selection.wrappedValue)
+                    .layoutSizing(width: .flexible(), height: .fixed(1)),
                 event: .selection,
                 id: id,
                 tracked: selection.tracksState,
@@ -103,12 +104,12 @@ extension Table {
     }
 }
 
-extension Tabs {
+extension SegmentedPicker {
     public init(id: String, tabs: [Tab], selection: Binding<String>) { self.init(id: id, tabs: tabs, selection: selection.optionalSelection) }
 }
 
 extension Binding where Value == String {
-    fileprivate var optionalSelection: Binding<String?> {
+    var optionalSelection: Binding<String?> {
         var binding = Binding<String?>(get: { wrappedValue }, set: { if let value = $0 { wrappedValue = value } })
         binding.tracksState = tracksState
         return binding

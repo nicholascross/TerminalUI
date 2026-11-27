@@ -58,8 +58,12 @@ public func Divider() -> Element { .divider().layoutSizing(width: .flexible(), h
 public func StatusBar(_ value: String) -> Element { .statusBar(value).layoutSizing(width: .flexible(), height: .fixed(1)) }
 public func Progress(_ value: Double) -> Element { .progress(value) }
 public func Custom(_ widget: any CustomWidget) -> Element { .custom(widget) }
+public func SegmentedPicker(id: String, tabs: [Tab], selection: String?) -> Element {
+    .segmentedPicker(id: id, tabs: tabs, selection: selection).layoutSizing(width: .flexible(), height: .fixed(1))
+}
+@available(*, deprecated, renamed: "SegmentedPicker(id:tabs:selection:)")
 public func Tabs(id: String, tabs: [Tab], selection: String?) -> Element {
-    .tabs(id: id, tabs: tabs, selection: selection).layoutSizing(width: .flexible(), height: .fixed(1))
+    SegmentedPicker(id: id, tabs: tabs, selection: selection)
 }
 public func MenuBar(
     id: String, items: [MenuItem], selection: String?, focusedItem: String? = nil,

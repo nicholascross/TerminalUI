@@ -1,6 +1,8 @@
 import TerminalUI
 
+@TerminalComponent
 struct InspectorView: TerminalView {
+    @State private var page = "overview"
     let selection: String
     var description: String {
         switch selection {
@@ -11,19 +13,35 @@ struct InspectorView: TerminalView {
     }
 
     var body: some TerminalView {
-        Panel("Inspector") {
-            ScrollView(id: Pane.inspector.rawValue) {
-                Column(spacing: 1) {
-                    Paragraph(description)
-                    for index in 1 ... 12 {
-                        Paragraph(
-                            "Example \(index): resize the terminal; the inspector wraps at its assigned width while the sidebar keeps its requested width.",
-                        )
+        Panel("Inspector", selection: $page) {
+            PanelTab("Overview", id: "overview") {
+                scrollPage("overview") { Paragraph(description) }
+            }
+            .keyboardShortcut(.altCharacter("o"))
+
+            PanelTab("Examples", id: "examples") {
+                scrollPage("examples") {
+                    Column(spacing: 1) {
+                        for index in 1 ... 12 {
+                            Paragraph(
+                                "Example \(index): resize the terminal; the inspector wraps at its assigned width while the sidebar keeps its requested width.",
+                            )
+                        }
                     }
                 }
             }
-            .focusTarget(Pane.inspector)
+            .keyboardShortcut(.altCharacter("e"))
+        }
+    }
+
+    @ViewBuilder
+    private func scrollPage<Content: TerminalView>(_ id: String, @ViewBuilder content: () -> Content) -> some TerminalView {
+        let scroll = ScrollView(id: id, content: content)
             .shortcutHints("↑/↓ scroll · PgUp/PgDn page · Tab next pane")
+        if page == id {
+            scroll.focusTarget(Pane.inspector)
+        } else {
+            scroll
         }
     }
 }

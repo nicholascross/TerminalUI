@@ -26,7 +26,7 @@ private struct Selections: TerminalView {
                 rows: [TableRow(id: "a", cells: ["Alpha"]), TableRow(id: "b", cells: ["Beta"])],
                 selection: $table,
             ).height(.fixed(3))
-            TerminalUI.Tabs(id: "tabs", tabs: [Tab(id: "a", title: "Alpha"), Tab(id: "b", title: "Beta")], selection: $tabs)
+            TerminalUI.SegmentedPicker(id: "tabs", tabs: [Tab(id: "a", title: "Alpha"), Tab(id: "b", title: "Beta")], selection: $tabs)
         }
     }
 }
@@ -118,7 +118,7 @@ struct SelectionTests {
         #expect(copies == (copyOnSelect ? ["sel"] : []))
     }
 
-    @Test func `list table and tabs use existing routers and typed bindings`() throws {
+    @Test func `list table and segmented picker use existing routers and typed bindings`() throws {
         let probe = SelectionProbe()
         let app = ComponentApplication(root: Selections(probe: probe), schedule: { _ in })
         let engine = UIEngine()

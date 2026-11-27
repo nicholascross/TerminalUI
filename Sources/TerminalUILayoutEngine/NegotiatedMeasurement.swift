@@ -38,9 +38,10 @@ package extension LayoutMeasurer {
                 let child = measure(node.children[0], proposal: inner, theme: theme)
                 size = WidgetSize(width: child.width + horizontal, height: child.height + vertical)
             case .panel, .dialog:
-                let child = measure(node.children[0], proposal: LayoutProposal(
+                let child = measure(node.children[node.children.count - 1], proposal: LayoutProposal(
                     width: inner.width.map { max(0, $0 - 2) }, height: inner.height.map { max(0, $0 - 2) }), theme: theme)
-                size = WidgetSize(width: child.width + horizontal + 2, height: child.height + vertical + 2)
+                let headerWidth = panelHeaderWidth(node, available: max(0, (inner.width ?? 4096) - 2), theme: theme)
+                size = WidgetSize(width: max(child.width, headerWidth) + horizontal + 2, height: child.height + vertical + 2)
             case .scroll:
                 let gutter = element.scrollbarWidth(for: inner.width)
                 let child = measure(node.children[0], proposal: LayoutProposal(width: inner.width.map { $0 - gutter }), theme: theme)
@@ -108,7 +109,7 @@ package extension LayoutMeasurer {
         case .scroll, .list, .table, .spacer: return .flexible()
         case .field: return vertical ? .content : .flexible()
         case .panel, .dialog:
-            let child = preference(of: node.children[0], vertical: vertical, theme: theme)
+            let child = preference(of: node.children[node.children.count - 1], vertical: vertical, theme: theme)
             let inset = vertical ? element.insets.top + element.insets.bottom : element.insets.leading + element.insets.trailing
             switch child {
             case let .fixed(value): return .fixed(min(4096, max(0, min(4096, value)) + min(4096, inset) + 2))

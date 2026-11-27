@@ -71,6 +71,15 @@ try:
         wait_for('> Negotiated layout')
     else:
         assert '┼' not in screen()
+    os.write(master, b'\x1be')
+    wait_for('Example 1:')
+    if mouse_enabled:
+        header = screen().splitlines()[4]
+        column = header.index('Overview') + 1
+        os.write(master, f'\x1b[<0;{column};5M\x1b[<0;{column};5m'.encode())
+    else:
+        os.write(master, b'\x1bo')
+    wait_for('When the right border of Topics')
     os.write(master, b'\x1b3')
     wait_for('Focus: Command')
     wait_for('Shift+Enter newline')
@@ -100,6 +109,18 @@ try:
     os.write(master, b'\x1b2')
     wait_for('Focus: Inspector')
     wait_for('PgUp/PgDn page')
+    os.write(master, b'\x1b[C')
+    wait_for('Example 1:')
+    inspector_header = screen().splitlines()[4]
+    assert 'Overview' in inspector_header and 'Examples' in inspector_header
+    os.write(master, b'\x1b[B')
+    wait_for('Example 1:', absent=True)
+    wait_for(inspector_header, row=4, column=0)
+    os.write(master, b'\x1b[A')
+    wait_for('Example 1:')
+    wait_for(inspector_header, row=4, column=0)
+    os.write(master, b'\x1b[D')
+    wait_for('When the right border of Topics')
     # CSI-u reports Control+3 distinctly. Plain and pasted digits remain editor data.
     os.write(master, b'\x1b[51;5u')
     wait_for('Focus: Command')
@@ -165,7 +186,7 @@ try:
         assert sequence in history
     if mouse_enabled:
         assert b'\x1b[?1002l' in history and b'\x1b[?1006l' in history
-    print(f'LayoutDemo PTY (mouse={mouse_enabled}): focus, command menu, draft, theme swapping, resize and restoration passed')
+    print(f'LayoutDemo PTY (mouse={mouse_enabled}): tabs, focus, command menu, draft, theme swapping, resize and restoration passed')
     print('Compact notification dialogs, acknowledgement and transient banner passed')
     if mouse_enabled:
         print('Topics pane drag, release and size retention passed')

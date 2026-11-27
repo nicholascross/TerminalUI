@@ -21,6 +21,13 @@ package struct ElementTree {
     package func focusables(_ element: Element) -> [(String, Element)] {
         guard element.isVisible, element.isEnabled else { return [] }
         if case let .overlay(_, top) = element.kind { return focusables(top) }
+        if case let .panel(_, body, header?) = element.kind {
+            let controls = focusables(body)
+            if controls.isEmpty, element.allowsFocus, header.isVisible, header.isEnabled, let id = header.controlID {
+                return [(id, element)]
+            }
+            return controls
+        }
         let own = element.focusableControlID.map { [($0, element)] } ?? []
         return own + element.children.flatMap { focusables($0) }
     }
@@ -36,5 +43,15 @@ package struct ElementTree {
         if element.controlID == id { return true }
         if case let .overlay(_, top) = element.kind { return containsFocus(top, id: id) }
         return element.children.contains { containsFocus($0, id: id) }
+    }
+
+    func tabbedPanel(in element: Element, matching predicate: (Element, Element) -> Bool) -> Element? {
+        guard element.isVisible, element.isEnabled else { return nil }
+        if case let .overlay(_, top) = element.kind { return tabbedPanel(in: top, matching: predicate) }
+        for child in element.children {
+            if let panel = tabbedPanel(in: child, matching: predicate) { return panel }
+        }
+        if case let .panel(_, _, header?) = element.kind, predicate(element, header) { return element }
+        return nil
     }
 }

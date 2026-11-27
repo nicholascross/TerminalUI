@@ -1,4 +1,4 @@
-/// An application-owned section in a tab strip. IDs must be unique within the strip.
+/// A choice in a segmented picker. IDs must be unique within the picker.
 public struct Tab: Equatable, Sendable {
     public let id: String
     public let title: String
