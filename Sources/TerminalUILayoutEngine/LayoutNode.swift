@@ -150,7 +150,8 @@ package final class LayoutNode {
         case let (.table(_, _, old, _, oldBorder), .table(_, _, new, _, newBorder)):
             return old.count == new.count && oldBorder == newBorder
         case (.boundary, .boundary): return true
-        case (.scroll, .scroll), (.panel, .panel), (.dialog, .dialog), (.overlay, .overlay), (.spacer, .spacer), (.divider, .divider):
+        case (.scroll, .scroll): return element.showsScrollbar == next.showsScrollbar
+        case (.panel, .panel), (.dialog, .dialog), (.overlay, .overlay), (.spacer, .spacer), (.divider, .divider):
             return true
         default: return false
         }

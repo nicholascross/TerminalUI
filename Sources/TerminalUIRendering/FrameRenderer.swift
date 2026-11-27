@@ -287,58 +287,8 @@ final class FrameRenderer {
         case .table:
             painters.table.draw(node: node, context: context, canvas: &canvas)
         case let .scroll(id, _):
-            let child = node.children[0]
-            let stateID = "scroll:" + id
-            let wasAtEnd = (states[stateID].viewport.offset ?? 0) >= (states[stateID].viewport.limit ?? 0)
-            states[stateID].viewport.height = contentHeight
-            let totalHeight = min(4096, max(contentHeight, measurement.measure(child, width: contentWidth, theme: theme).1))
-            states[stateID].viewport.limit = max(0, totalHeight - contentHeight)
-            var offset = min(max(0, states[stateID].viewport.offset ?? 0), max(0, totalHeight - contentHeight))
-            if element.followsEnd, wasAtEnd { offset = max(0, totalHeight - contentHeight) }
-            let outerBounds = focusedBounds
-            func renderContent(at offset: Int) -> Canvas {
-                let translation = mouseTranslation
-                mouseTranslation = (translation.column + originX, translation.row + originY - offset)
-                defer { mouseTranslation = translation }
-                var inner = Canvas(width: contentWidth, height: totalHeight, viewport: offset ..< (offset + contentHeight))
-                inner.fill(x: 0, y: offset, width: inner.width, height: contentHeight, style: resolved(.normal))
-                focusedBounds = nil
-                paint(
-                    child,
-                    x: 0,
-                    y: 0,
-                    width: contentWidth,
-                    height: totalHeight,
-                    canvas: &inner,
-                    environment: environment,
-                    inherited: descendants,
-                    enabled: active,
-                )
-                return inner
-            }
-            var inner = renderContent(at: offset)
-            if !states.manuallyScrolled.contains(stateID), let bounds = focusedBounds, (visibilityTarget ?? focusedID) != id {
-                let previousOffset = offset
-                if bounds.y < offset { offset = bounds.y }
-                if bounds.y + bounds.height > offset + contentHeight {
-                    offset = min(bounds.y, bounds.y + bounds.height - contentHeight)
-                }
-                offset = min(max(0, offset), states[stateID].viewport.limit ?? 0)
-                if offset != previousOffset { inner = renderContent(at: offset) }
-                let bounds = focusedBounds ?? bounds
-                focusedBounds = (originY + bounds.y - offset, min(bounds.height, contentHeight))
-            } else {
-                focusedBounds = outerBounds
-            }
-            states[stateID].viewport.offset = offset
-            for row in 0 ..< inner.grid.height where canvas.visibleRows.contains(originY + row) {
-                for column in 0 ..< inner.grid.width {
-                    guard let cell = inner.grid[column, row], cell.width > 0 else { continue }
-                    let selection = inner.selectableCells[row]?[column].map(Canvas.SelectionSource.cell)
-                    canvas.write(cell.grapheme, x: originX + column, y: originY + row, style: cell.style,
-                                 clipWidth: contentWidth - column, selection: selection)
-                }
-            }
+            paintScrollView(id: id, child: node.children[0], context: context, canvas: &canvas,
+                            environment: environment, inherited: descendants)
         case .custom:
             UIEvaluationPhase.perform("painting") { painters.custom.draw(context: context, canvas: &canvas) }
         case .divider: write(String(repeating: theme.borders.horizontal, count: contentWidth), 0, style: resolved(.border))
@@ -534,5 +484,80 @@ final class FrameRenderer {
         let count = content.utf8.count
         map.append(byteCount: count, source: 0 ..< count)
         return map
+    }
+}
+
+private extension FrameRenderer {
+    func paintScrollView(
+        id: String, child: LayoutNode, context: ElementPaintContext, canvas: inout Canvas,
+        environment: RenderEnvironment, inherited: StyleOverride,
+    ) {
+        let originX = context.originX, originY = context.originY
+        let gutter = context.element.scrollbarWidth(for: context.contentWidth)
+        let width = context.contentWidth - gutter, height = context.contentHeight
+        let stateID = "scroll:" + id
+        let wasAtEnd = (states[stateID].viewport.offset ?? 0) >= (states[stateID].viewport.limit ?? 0)
+        states[stateID].viewport.height = height
+        let totalHeight = min(4096, max(height, measurement.measure(child, width: width, theme: context.theme).1))
+        let limit = max(0, totalHeight - height)
+        states[stateID].viewport.limit = limit
+        var offset = min(max(0, states[stateID].viewport.offset ?? 0), limit)
+        if context.element.followsEnd, wasAtEnd { offset = limit }
+        let outerBounds = focusedBounds
+        func renderContent(at offset: Int) -> Canvas {
+            let translation = mouseTranslation
+            mouseTranslation = (translation.column + originX, translation.row + originY - offset)
+            defer { mouseTranslation = translation }
+            var inner = Canvas(width: width, height: totalHeight, viewport: offset ..< (offset + height))
+            inner.fill(x: 0, y: offset, width: inner.width, height: height, style: context.resolved(.normal))
+            focusedBounds = nil
+            paint(child, x: 0, y: 0, width: width, height: totalHeight, canvas: &inner,
+                  environment: environment, inherited: inherited, enabled: context.active)
+            return inner
+        }
+        var inner = renderContent(at: offset)
+        if !states.manuallyScrolled.contains(stateID), let bounds = focusedBounds, (visibilityTarget ?? context.focusedID) != id {
+            let previousOffset = offset
+            if bounds.y < offset { offset = bounds.y }
+            if bounds.y + bounds.height > offset + height {
+                offset = min(bounds.y, bounds.y + bounds.height - height)
+            }
+            offset = min(max(0, offset), limit)
+            if offset != previousOffset { inner = renderContent(at: offset) }
+            let bounds = focusedBounds ?? bounds
+            focusedBounds = (originY + bounds.y - offset, min(bounds.height, height))
+        } else {
+            focusedBounds = outerBounds
+        }
+        states[stateID].viewport.offset = offset
+        for row in 0 ..< inner.grid.height where canvas.visibleRows.contains(originY + row) {
+            for column in 0 ..< inner.grid.width {
+                guard let cell = inner.grid[column, row], cell.width > 0 else { continue }
+                let selection = inner.selectableCells[row]?[column].map(Canvas.SelectionSource.cell)
+                canvas.write(cell.grapheme, x: originX + column, y: originY + row, style: cell.style,
+                             clipWidth: width - column, selection: selection)
+            }
+        }
+        if gutter > 0 { paintScrollbar(context, offset: offset, limit: limit, canvas: &canvas) }
+    }
+
+    func paintScrollbar(_ context: ElementPaintContext, offset: Int, limit: Int, canvas: inout Canvas) {
+        let column = context.originX + context.contentWidth - 1
+        let height = context.contentHeight
+        guard limit > 0 else {
+            canvas.fill(x: column, y: context.originY, width: 1, height: height, style: context.resolved(.normal))
+            return
+        }
+        let thumbHeight = max(1, height * height / (height + limit))
+        let thumbStart = context.originY + (offset * (height - thumbHeight) + limit / 2) / limit
+        let thumb = thumbStart ..< thumbStart + thumbHeight
+        let rows = (context.originY ..< context.originY + height).clamped(to: canvas.visibleRows)
+        let trackStyle = context.resolved(.muted), thumbStyle = context.resolved(.accent)
+        let borders = context.theme.borders
+        for row in rows {
+            let onThumb = thumb.contains(row)
+            canvas.write(onThumb ? borders.scrollbarThumb : borders.vertical, x: column, y: row,
+                         style: onThumb ? thumbStyle : trackStyle, clipWidth: 1)
+        }
     }
 }

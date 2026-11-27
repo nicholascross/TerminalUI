@@ -1,4 +1,8 @@
 package extension Element {
+    func scrollbarWidth(for viewportWidth: Int?) -> Int {
+        showsScrollbar && (viewportWidth ?? 2) > 1 ? 1 : 0
+    }
+
     var children: [Element] {
         switch kind {
         case let .column(_, children), let .row(_, children), let .layout(_, children): children

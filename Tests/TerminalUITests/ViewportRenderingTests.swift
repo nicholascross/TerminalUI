@@ -1,7 +1,26 @@
 import TerminalUIEngine
+@testable import TerminalUIRendering
 import Testing
 
 struct ViewportRenderingTests {
+    @Test func `scrollbar tracks offset and clears when content fits`() {
+        var theme = Theme()
+        theme.borders = .ascii
+        let engine = UIEngine(theme: theme)
+        let view = Element.scrollView(id: "history", content: .paragraph("a\nb\nc\nd\ne\nf\ng\nh"), showsScrollbar: true)
+        #expect(engine.render(view, width: 4, height: 4) == ["a  #", "b  #", "c  |", "d  |"])
+
+        _ = engine.handleEvent(.down, in: view)
+        #expect(engine.repaintGrid(width: 4, height: 4).lines == ["b  |", "c  #", "d  #", "e  |"])
+        #expect(engine.handleMouseEvent(.init(.scrollDown, column: 3, row: 1)) == .repaint)
+        #expect(engine.repaintGrid(width: 4, height: 4).lines == ["e  |", "f  |", "g  #", "h  #"])
+
+        let resized = engine.render(view, width: 4, height: 8)
+        #expect(resized.count == 8 && resized.last == "h   ")
+        #expect(resized.allSatisfy { $0.last == " " })
+        #expect(engine.render(view, width: 1, height: 1) == ["a"])
+    }
+
     @Test func `clipped canvas uses content coordinates and preserves wide glyphs`() {
         var canvas = Canvas(width: 6, height: 20, viewport: 10 ..< 12)
         let style = TextStyle(foreground: .red, background: .blue)

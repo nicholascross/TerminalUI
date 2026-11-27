@@ -73,14 +73,22 @@ public struct ScrollView<Content: TerminalView>: PrimitiveView {
     public typealias Body = Never
     let id: String
     let followsEnd: Bool
+    let showsScrollbar: Bool
     let content: Content
     public init(id: String, followsEnd: Bool = false, @ViewBuilder content: () -> Content) {
+        self.init(id: id, followsEnd: followsEnd, showsScrollbar: false, content: content)
+    }
+
+    /// An enabled scrollbar reserves one trailing column when space permits and appears when content overflows.
+    public init(id: String, followsEnd: Bool = false, showsScrollbar: Bool, @ViewBuilder content: () -> Content) {
         self.id = id
         self.followsEnd = followsEnd
+        self.showsScrollbar = showsScrollbar
         self.content = content()
     }
     package func lower(path: [CompositionAddress]) -> [Element] {
-        var element = Element.scrollView(id: id, content: rootElement(lowerView(content, path: path)), followsEnd: followsEnd)
+        var element = Element.scrollView(id: id, content: rootElement(lowerView(content, path: path)),
+                                         followsEnd: followsEnd, showsScrollbar: showsScrollbar)
         element.compositionPath = path
         return [element]
     }

@@ -1,4 +1,4 @@
-/// Single-cell border glyphs shared by panels, dialogs, tables and dividers.
+/// Single-cell glyphs shared by panels, dialogs, tables, dividers and scrollbars.
 public struct BorderCharacters: Sendable {
     package let topLeft: String
     package let topRight: String
@@ -11,14 +11,15 @@ public struct BorderCharacters: Sendable {
     package let topJoin: String
     package let bottomJoin: String
     package let cross: String
+    package let scrollbarThumb: String
 
     public static let square = Self(topLeft: "┌", topRight: "┐", bottomLeft: "└", bottomRight: "┘",
                                     horizontal: "─", vertical: "│", leftJoin: "├", rightJoin: "┤",
-                                    topJoin: "┬", bottomJoin: "┴", cross: "┼")
+                                    topJoin: "┬", bottomJoin: "┴", cross: "┼", scrollbarThumb: "█")
     public static let rounded = Self(topLeft: "╭", topRight: "╮", bottomLeft: "╰", bottomRight: "╯",
                                      horizontal: "─", vertical: "│", leftJoin: "├", rightJoin: "┤",
-                                     topJoin: "┬", bottomJoin: "┴", cross: "┼")
+                                     topJoin: "┬", bottomJoin: "┴", cross: "┼", scrollbarThumb: "█")
     public static let ascii = Self(topLeft: "+", topRight: "+", bottomLeft: "+", bottomRight: "+",
                                    horizontal: "-", vertical: "|", leftJoin: "+", rightJoin: "+",
-                                   topJoin: "+", bottomJoin: "+", cross: "+")
+                                   topJoin: "+", bottomJoin: "+", cross: "+", scrollbarThumb: "#")
 }

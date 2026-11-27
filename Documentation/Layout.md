@@ -106,6 +106,14 @@ Use `.padding(.init(leading: 1, trailing: 1))` to inset content. Set `alignment:
 
 Single-line `Text` truncates when it does not fit. Use `Paragraph` for wrapping, and place longer content in a `ScrollView` so it can be read within the available height.
 
+Pass `showsScrollbar: true` to reserve one trailing column inside the scroll view's padding and show a vertical scrollbar when content overflows. The thumb shows your position as you scroll with the keyboard or mouse wheel. If only one content column is available, the view uses it for content.
+
+```swift
+ScrollView(id: "details", showsScrollbar: true) {
+    Paragraph(details)
+}
+```
+
 ## Resizing panels with the mouse
 
 Enable mouse motion with `TerminalConfiguration(mouseEnabled: true, mouseDragEnabled: true)`, or use `--mouse-drag` in an argument-aware app. Then give each panel you want to resize a stable ID and an edge to drag.

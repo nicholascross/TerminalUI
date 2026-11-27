@@ -108,6 +108,15 @@ private struct LoweringReader: TerminalView {
 
 @MainActor
 struct TypedCompositionTests {
+    @Test func `typed scroll view shows an opted-in scrollbar at the followed end`() {
+        let app = ApplicationHarness(root: ScrollView(id: "log", followsEnd: true, showsScrollbar: true) {
+            Paragraph("a\nb\nc\nd")
+        })
+        #expect(app.preview(width: 4, height: 2) == ["c  │", "d  █"])
+        app.send(.home)
+        #expect(app.preview(width: 4, height: 2) == ["a  █", "b  │"])
+    }
+
     @Test func `view ID paths address nested subtrees through ordinary composition`() throws {
         let probe = CompositionProbe()
         let app = ApplicationHarness(

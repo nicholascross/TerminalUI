@@ -20,7 +20,7 @@ struct RepositoryInspector: TerminalView {
                         Button("Older").enabled(hasOlder).onActivate { older() }
                     }
                 }
-                ScrollView(id: "output") {
+                ScrollView(id: "output", showsScrollbar: true) {
                     Column {
                         for line in output.components(separatedBy: "\n") {
                             Text(line).role(role(for: line))

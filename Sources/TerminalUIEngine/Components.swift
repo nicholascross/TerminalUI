@@ -19,7 +19,11 @@ public func Row(
 
 public func Panel(_ title: String, content: () -> Element) -> Element { .panel(title: title, content: content()) }
 public func ScrollView(id: String, followsEnd: Bool = false, content: () -> Element) -> Element {
-    .scrollView(id: id, content: content(), followsEnd: followsEnd)
+    ScrollView(id: id, followsEnd: followsEnd, showsScrollbar: false, content: content)
+}
+// swiftlint:disable:next identifier_name
+public func ScrollView(id: String, followsEnd: Bool = false, showsScrollbar: Bool, content: () -> Element) -> Element {
+    .scrollView(id: id, content: content(), followsEnd: followsEnd, showsScrollbar: showsScrollbar)
 }
 public func Dialog(id: String, title: String, content: () -> Element) -> Element {
     .dialog(id: id, title: title, content: content())

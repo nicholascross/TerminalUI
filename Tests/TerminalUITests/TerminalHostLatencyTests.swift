@@ -6,16 +6,18 @@ import Testing
 
 @MainActor
 struct TerminalHostLatencyTests {
-    @Test func `measure scroll input to output with a retained document`() throws {
+    @Test(arguments: [false, true])
+    func `measure scroll input to output with a retained document`(showsScrollbar: Bool) throws {
         let engine = UIEngine()
         let host = TerminalHost(engine: engine)
-        let app = LatencyApplication()
+        let app = LatencyApplication(showsScrollbar: showsScrollbar)
         let size = TerminalSize(columns: 80, rows: 24)
         var encoder = FrameEncoder(capability: .none)
         var decoder = InputDecoder()
         _ = try encoder.prepare(#require(host.renderIfNeeded(app, size: size)))
         encoder.commit()
         let layoutCount = engine.textLayoutCount
+        let measurements = engine.metrics.measurements
         let clock = ContinuousClock()
         var samples: [Duration] = []
         for index in 0 ..< 40 {
@@ -38,11 +40,12 @@ struct TerminalHostLatencyTests {
             #expect(frame.lines[0].hasPrefix(index.isMultiple(of: 2) ? "Entry 1" : "Entry 0"))
             #expect(app.viewCalls == 1)
             #expect(engine.textLayoutCount == layoutCount)
+            #expect(engine.metrics.measurements == measurements)
         }
         samples.sort()
         // Report timings without environment-sensitive performance assertions. This includes decoding,
         // dispatch, painting, encoding and a memory sink; terminal scheduling and I/O are excluded.
-        print("Scroll input-to-output (memory sink, 500 entries, 80x24, \(samples.count) samples): "
+        print("Scroll input-to-output (scrollbar \(showsScrollbar), memory sink, 500 entries, 80x24, \(samples.count) samples): "
             + "median \(samples[samples.count / 2]), p95 \(samples[samples.count * 95 / 100 - 1]); additional view calls: \(app.viewCalls - 1)")
     }
 }
@@ -50,12 +53,15 @@ struct TerminalHostLatencyTests {
 @MainActor
 private final class LatencyApplication: TerminalApplication {
     var viewCalls = 0
+    let showsScrollbar: Bool
+
+    init(showsScrollbar: Bool) { self.showsScrollbar = showsScrollbar }
 
     func view() -> Element {
         viewCalls += 1
         return .scrollView(id: "document", content: .column((0 ..< 500).map {
             .paragraph("Entry \($0): worksheet content with 界 and styled text.")
-        }))
+        }), showsScrollbar: showsScrollbar)
     }
 
     func handle(_: UIAction) {

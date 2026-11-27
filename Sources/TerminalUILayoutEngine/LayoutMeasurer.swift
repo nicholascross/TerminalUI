@@ -69,7 +69,11 @@ package struct LayoutMeasurer {
         case let .table(_, _, rows, _, bordered):
             measured = (available, min(4096, rows.count + (bordered ? 4 : 1)))
         case .component: preconditionFailure("Resolve components with ComponentApplication before rendering")
-        case .boundary, .scroll: measured = measure(node.children[0], width: available, theme: theme)
+        case .boundary: measured = measure(node.children[0], width: available, theme: theme)
+        case .scroll:
+            let gutter = element.scrollbarWidth(for: available)
+            let child = measure(node.children[0], width: available - gutter, theme: theme)
+            measured = (child.0 + gutter, child.1)
         case let .custom(widget):
             let size = UIEvaluationPhase.perform("measurement") { widget.measure(context: WidgetMeasureContext(width: available, theme: theme)) }
             measured = (size.width, size.height)

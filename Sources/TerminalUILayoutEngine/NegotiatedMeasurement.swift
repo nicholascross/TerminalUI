@@ -42,9 +42,10 @@ package extension LayoutMeasurer {
                     width: inner.width.map { max(0, $0 - 2) }, height: inner.height.map { max(0, $0 - 2) }), theme: theme)
                 size = WidgetSize(width: child.width + horizontal + 2, height: child.height + vertical + 2)
             case .scroll:
-                let child = measure(node.children[0], proposal: LayoutProposal(width: inner.width), theme: theme)
-                size = WidgetSize(width: inner.width ?? child.width, height: inner.height ?? child.height)
-                size = WidgetSize(width: size.width + horizontal, height: size.height + vertical)
+                let gutter = element.scrollbarWidth(for: inner.width)
+                let child = measure(node.children[0], proposal: LayoutProposal(width: inner.width.map { $0 - gutter }), theme: theme)
+                size = WidgetSize(width: (inner.width ?? child.width + gutter) + horizontal,
+                                  height: (inner.height ?? child.height) + vertical)
             default:
                 let measured = measure(node, width: offeredWidth ?? 4096, theme: theme)
                 size = WidgetSize(width: measured.0, height: measured.1)

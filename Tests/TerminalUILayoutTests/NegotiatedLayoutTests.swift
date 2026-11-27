@@ -7,6 +7,23 @@ struct NegotiatedLayoutTests {
         (0..<count).map { ListRow(id: "\($0)", title: "Item \($0)") }
     }
 
+    @Test(arguments: [false, true])
+    func `toggling a scrollbar remeasures wrapping at the gutter width`(negotiated: Bool) {
+        func screen(showsScrollbar: Bool) -> Element {
+            let children = [
+                ScrollView(id: "details", showsScrollbar: showsScrollbar) { Paragraph("abc def") }.height(.content),
+                Text("After"),
+            ]
+            return negotiated ? .layout(StackLayout(axis: .vertical), children: children) : .column(children)
+        }
+
+        let engine = UIEngine()
+        let withoutScrollbar = ["abc def", "After  ", "       "]
+        #expect(engine.render(screen(showsScrollbar: false), width: 7, height: 3) == withoutScrollbar)
+        #expect(engine.render(screen(showsScrollbar: true), width: 7, height: 3) == ["abc    ", "def    ", "After  "])
+        #expect(engine.render(screen(showsScrollbar: false), width: 7, height: 3) == withoutScrollbar)
+    }
+
     @Test func builderSupportsControlFlowCollectionsAndComponentFunctions() {
         func component() -> Element { Text("Component") }
         let show = true

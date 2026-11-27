@@ -30,11 +30,12 @@ struct TargetedRepaintTests {
         #expect(app.actions.isEmpty)
     }
 
-    @Test func `targeted frames match full frames through nesting overlays styles and clipping`() {
+    @Test(arguments: [false, true])
+    func `targeted frames match full frames through nesting overlays styles and clipping`(showsScrollbar: Bool) {
         let text = Element.paragraph([
             TextSpan("界 wide\nshort\n\n🙂 emoji\nlast long row", role: .warning),
         ])
-        let scroll = Element.scrollView(id: "scroll", content: text).height(.fixed(3))
+        let scroll = Element.scrollView(id: "scroll", content: text, showsScrollbar: showsScrollbar).height(.fixed(3))
         var compact = Element.dialog(id: "compact", title: "Compact", content: scroll)
         compact.isCompactDialog = true
         let views: [Element] = [
@@ -43,7 +44,7 @@ struct TargetedRepaintTests {
             .panel(title: "Panel", content: scroll.padding(.all(1))).background(.red),
             .scrollView(id: "outer", content: .column([
                 .text("header"), scroll, .paragraph("tail\nmore\nlast"),
-            ])).height(.fixed(4)),
+            ]), showsScrollbar: showsScrollbar).height(.fixed(4)),
             .text("base content").overlay(.dialog(id: "modal", title: "Dialog", content: scroll)),
             .text("base content").overlay(compact),
             .text("base content").overlay(.column([.text("overlay header"), scroll])),

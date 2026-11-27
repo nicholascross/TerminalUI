@@ -63,6 +63,7 @@ Keep control IDs stable while they refer to the same content. The host retains f
 - Paste inserts text without activating controls. `.pasteTruncated` reports input exceeding the configured byte limit.
 
 Scroll views support arrows, Page Up/Down, Home and End. They reveal focused children, clamp after resizing and optionally follow the end of content with `followsEnd: true`.
+Pass `showsScrollbar: true` to `.scrollView` or `ScrollView` to reserve a trailing column for the vertical scroll indicator when at least two columns are available. The indicator appears when the content overflows.
 
 Tables use `TableColumn` and `TableRow`. Columns accept fixed widths, weighted fill or content width based on the header. Pass `bordered: true` for an outline and separators. Row IDs must be unique.
 

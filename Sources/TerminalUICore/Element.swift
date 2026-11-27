@@ -55,6 +55,7 @@ public struct Element {
     package var multiSelection: Set<String>?
     package var listPrefixWidth: Int { multiSelection == nil ? 2 : 6 }
     package var followsEnd = false
+    package var showsScrollbar = false
     package var keyActions: [(key: KeyEvent, actionID: String, hint: String?)] = []
     package var shortcutHints = ""
     package var menuShortcutItems: [MenuItem] = []
@@ -163,8 +164,14 @@ public struct Element {
     }
     /// When following the end, appended content stays visible until the user scrolls up.
     public static func scrollView(id: String, content: Self, followsEnd: Bool = false) -> Self {
+        scrollView(id: id, content: content, followsEnd: followsEnd, showsScrollbar: false)
+    }
+
+    /// An enabled scrollbar reserves one trailing column when space permits and appears when content overflows.
+    public static func scrollView(id: String, content: Self, followsEnd: Bool = false, showsScrollbar: Bool) -> Self {
         var element = Self(kind: .scroll(id, content))
         element.followsEnd = followsEnd
+        element.showsScrollbar = showsScrollbar
         return element
     }
 
