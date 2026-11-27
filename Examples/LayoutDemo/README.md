@@ -25,6 +25,8 @@ swift run LayoutDemo
 
 Focus starts on Topics. Selecting a topic updates the inspector; moving between panes preserves the selection and command draft. Pasted multiline text stays in the editor without submitting.
 
+Press **Alt+3** and type in the Command editor, then click **Light theme** or press **Alt+T**. You can keep typing in the same draft after the theme changes. The theme button uses `focusable: false`, so Tab skips it. [HeaderView](Support/Views/HeaderView.swift)
+
 Choose **Notifications** in the toolbar or press **Alt+N** to open a compact choice dialog. Use **Tab** and **Enter** to try an acknowledgement dialog with **OK**, or preview an info, success, warning, or error banner. Sample banners disappear after three seconds.
 
 Mouse clicks, wheel scrolling, and drag reports are enabled by default. Run `swift run LayoutDemo --no-mouse` to preserve normal terminal text selection. Control+1–3 also navigate when the terminal reports those combinations distinctly.

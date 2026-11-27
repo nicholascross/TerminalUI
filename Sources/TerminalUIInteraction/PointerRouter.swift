@@ -464,7 +464,8 @@ package final class PointerRouter {
         case let .list(id, _, _), let .table(id, _, _, _, _):
             focus.setFocus(id)
             return .rebuild(item.map { .selectionChanged(id, $0) })
-        default: focus.setFocus(element.controlID)
+        default:
+            if let id = element.focusableControlID { focus.setFocus(id) }
         }
         return .rebuild(nil)
     }

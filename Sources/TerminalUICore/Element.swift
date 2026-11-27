@@ -42,6 +42,7 @@ public struct Element {
     package var menuResultsID: String?
     package var isCompactDialog = false
     package var dismissalButtonID: String?
+    package var allowsFocus = true
     package var prefersInitialFocus = false
     package var focusValue: ViewID?
     package var focusValueObservers: [FocusValueObserver] = []
@@ -100,7 +101,14 @@ public struct Element {
         copy.panelResizeDidEnd = onResize
         return copy
     }
-    public static func button(_ title: String, id: String) -> Self { .init(kind: .button(title, id)) }
+    public static func button(_ title: String, id: String) -> Self { button(title, id: id, focusable: true) }
+
+    /// Set `focusable` to false to exclude the button from focus while keeping it clickable.
+    public static func button(_ title: String, id: String, focusable: Bool) -> Self {
+        var element = Self(kind: .button(title, id))
+        element.allowsFocus = focusable
+        return element
+    }
     /// Switch sections with Left/Right or Home/End; selection remains application-owned.
     public static func tabs(id: String, tabs: [Tab], selection: String?) -> Self {
         .custom(TabsWidget(id: id, tabs: tabs, selection: selection))

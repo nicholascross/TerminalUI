@@ -21,11 +21,7 @@ package struct ElementTree {
     package func focusables(_ element: Element) -> [(String, Element)] {
         guard element.isVisible, element.isEnabled else { return [] }
         if case let .overlay(_, top) = element.kind { return focusables(top) }
-        let own: [(String, Element)] = if case let .custom(widget) = element.kind, !widget.isFocusable {
-            []
-        } else {
-            element.controlID.map { [($0, element)] } ?? []
-        }
+        let own = element.focusableControlID.map { [($0, element)] } ?? []
         return own + element.children.flatMap { focusables($0) }
     }
 

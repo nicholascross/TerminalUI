@@ -9,7 +9,7 @@ struct HeaderView: TerminalView {
         Row {
             Text("TerminalUILayout").role(.heading)
             Spacer()
-            Button(themeTitle, id: "theme")
+            Button(themeTitle, id: "theme", focusable: false)
                 .onActivate { changeTheme() }
                 .keyboardShortcut(.altCharacter("t"))
             Button("Quit").onActivate { quit() }

@@ -79,6 +79,14 @@ Attach `.onActivate { ... }` to buttons and `.onSubmit { ... }` to input or coll
 
 Buttons need an explicit `id:` only when you need to look them up or address a named action.
 
+Use `focusable: false` to skip a button during Tab and Shift-Tab navigation. The button also skips initial and programmatic focus. Clicking it preserves the current focus, and its keyboard shortcut works anywhere in the active screen or dialog, including when no control has focus.
+
+```swift
+Button("Refresh", focusable: false)
+    .keyboardShortcut(.altCharacter("r"))
+    .onActivate { refresh() }
+```
+
 `List` and `Table` manage selection locally when you omit `selection:`. Pass a binding when another view needs the selected value. `initialSelection:` seeds local selection when the control first appears.
 
 ### Multi-select lists
@@ -127,7 +135,7 @@ For custom modal contents, place `Dialog(id:title:compact:content:)` with `compa
 
 ### Keyboard shortcuts and overlays
 
-Use `.keyboardShortcut(.controlP)` to activate a button from any focused control on the active screen or dialog. An overlay suspends shortcuts on the content it covers, and an active dialog restricts shortcuts to its own contents.
+Use `.keyboardShortcut(.controlP)` to activate a button anywhere on the active screen or dialog. An overlay suspends shortcuts on the content it covers, and an active dialog restricts shortcuts to its own contents.
 
 Button shortcuts accept `.altCharacter(...)` and `.controlCharacter(...)` with printable ASCII (space through `~`), plus `.controlC`, `.controlD` and `.controlP`. The character forms for Control-c/d/p are aliases for those dedicated events. Unsupported declarations, including plain characters, Enter, Tab, Escape, paste and modified Unicode characters, fail a precondition with an explanatory message. Modified character shortcuts require distinct reporting from the terminal.
 

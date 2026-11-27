@@ -30,9 +30,14 @@ public struct Button: BuiltinView {
     public typealias Body = Never
     package let makeElement: () -> Element
     public init(_ title: String, id: String? = nil) {
+        self.init(title, id: id, focusable: true)
+    }
+
+    /// Set `focusable` to false to keep the button clickable and available through a keyboard shortcut without taking focus.
+    public init(_ title: String, id: String? = nil, focusable: Bool) {
         self.makeElement = {
-            if let id { return .button(title, id: id) }
-            return .component(ViewDescriptor(value: AnonymousButton(title: title)))
+            if let id { return .button(title, id: id, focusable: focusable) }
+            return .component(ViewDescriptor(value: AnonymousButton(title: title, focusable: focusable)))
         }
     }
 }
@@ -40,7 +45,8 @@ public struct Button: BuiltinView {
 /// Its mounted component supplies a stable, independent address for each anonymous button.
 private struct AnonymousButton: TerminalView {
     let title: String
-    var body: some TerminalView { Button(title, id: "@button") }
+    let focusable: Bool
+    var body: some TerminalView { Button(title, id: "@button", focusable: focusable) }
 }
 
 public struct TextField: BuiltinView {

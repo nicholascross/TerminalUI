@@ -20,6 +20,12 @@ package extension Element {
         }
     }
 
+    var focusableControlID: String? {
+        guard allowsFocus else { return nil }
+        if case let .custom(widget) = kind, !widget.isFocusable { return nil }
+        return controlID
+    }
+
     var stateKey: String? {
         if let panelResize { return panelResize.stateKey }
         switch kind {

@@ -39,6 +39,57 @@ private struct ShortcutWorkspace: TerminalView {
 
 @MainActor
 struct ShortcutTests {
+    @Test func `nonfocusable button clicks and shortcuts preserve editor focus`() throws {
+        var activations = 0
+        let app = ApplicationHarness(root: Column {
+            TextEditor(id: "editor", value: "Draft").height(.fixed(2))
+            Button("Refresh", focusable: false)
+                .initialFocus()
+                .focusTarget("refresh")
+                .keyboardShortcut(.altCharacter("r"))
+                .onActivate { activations += 1 }
+            Button("Close", id: "close")
+        }, configuration: .init(mouseEnabled: true))
+
+        let lines = app.preview()
+        let editor = try #require(app.context.focusTarget(id: "editor"))
+        let close = try #require(app.context.focusTarget(id: "close"))
+        #expect(app.focusedTarget == editor)
+        #expect(!app.context.focus("refresh"))
+        app.send(.tab)
+        #expect(app.focusedTarget == close)
+        app.send(.backTab)
+        #expect(app.focusedTarget == editor)
+
+        let row = try #require(lines.firstIndex { $0.contains("Refresh") })
+        let label = try #require(lines[row].range(of: "Refresh"))
+        let column = lines[row].distance(from: lines[row].startIndex, to: label.lowerBound)
+        app.send(.mouse(.init(.press, column: column, row: row)))
+        #expect(app.focusedTarget == editor)
+        #expect(activations == 0)
+        app.send(.mouse(.init(.release, column: column, row: row)))
+        #expect(app.focusedTarget == editor)
+        #expect(activations == 1)
+        app.send(.altCharacter("r"))
+        #expect(app.focusedTarget == editor)
+        #expect(activations == 2)
+    }
+
+    @Test func `button shortcut works with no focusable controls`() {
+        var activations = 0
+        let app = ApplicationHarness(root: Button("Refresh", id: "refresh", focusable: false)
+            .keyboardShortcut(.altCharacter("r"))
+            .onActivate { activations += 1 })
+
+        _ = app.preview()
+        #expect(app.focusedTarget == nil)
+        app.send(.enter)
+        #expect(activations == 0)
+        app.send(.altCharacter("r"))
+        #expect(activations == 1)
+        #expect(app.focusedTarget == nil)
+    }
+
     @Test func `shortcuts and hints follow keyboard pointer and programmatic focus`() throws {
         var actions: [String] = []
         let app = ApplicationHarness(

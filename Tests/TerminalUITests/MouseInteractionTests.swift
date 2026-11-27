@@ -31,6 +31,25 @@ struct MouseInteractionTests {
         #expect(engine.handleMouseEvent(.init(.release, column: 2, row: 0)).action == nil)
     }
 
+    @Test func `button that opts out of focus passes focus to its successor and stays clickable`() {
+        let engine = UIEngine()
+        func root(focusable: Bool) -> Element {
+            .column([Button("Refresh", id: "refresh", focusable: focusable), .textField(id: "field", value: "")])
+        }
+
+        _ = engine.render(root(focusable: true), width: 20, height: 4)
+        #expect(engine.focusedID == "refresh")
+
+        let updated = root(focusable: false)
+        _ = engine.render(updated, width: 20, height: 4)
+        #expect(engine.focusedID == "field")
+        #expect(!engine.focus("refresh", in: updated))
+        #expect(engine.handleMouseEvent(.init(.press, column: 2, row: 0)).action == nil)
+        _ = engine.render(updated, width: 20, height: 4)
+        #expect(engine.handleMouseEvent(.init(.release, column: 2, row: 0)).action == .activated("refresh"))
+        #expect(engine.focusedID == "field")
+    }
+
     @Test func `disabled hidden removed and resized targets cannot activate`() {
         let engine = UIEngine()
         let root = Element.column([

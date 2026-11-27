@@ -78,16 +78,22 @@ try:
     wait_for('hello')
     wait_for('world')
     previous_frame = len(history)
-    os.write(master, b'\x1bt')
+    if mouse_enabled:
+        column = screen().splitlines()[0].index('[Light theme]') + 2
+        os.write(master, f'\x1b[<0;{column};1M\x1b[<0;{column};1m'.encode())
+    else:
+        os.write(master, b'\x1bt')
     wait_for('Restore theme')
     assert b'48;2;248;249;252' in history[previous_frame:]
-    wait_for('Focus: Command')
+    wait_for('*3 Command', row=2)
+    wait_for('Shift+Enter newline')
     wait_for('world')
     previous_frame = len(history)
     os.write(master, b'\x1bt')
     wait_for('Light theme')
     assert b'48;2;46;52;64' in history[previous_frame:]
-    wait_for('Focus: Command')
+    wait_for('*3 Command', row=2)
+    wait_for('Shift+Enter newline')
     wait_for('world')
     os.write(master, b'\x1b1')
     wait_for('Focus: Topics')

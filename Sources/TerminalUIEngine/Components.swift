@@ -32,6 +32,8 @@ public func Text(_ value: String) -> Element { .text(value) }
 public func Paragraph(_ value: String) -> Element { .paragraph(value) }
 public func Paragraph(_ spans: [TextSpan]) -> Element { .paragraph(spans) }
 public func Button(_ title: String, id: String) -> Element { .button(title, id: id) }
+/// Set `focusable` to false to exclude the button from focus while keeping it clickable.
+public func Button(_ title: String, id: String, focusable: Bool) -> Element { .button(title, id: id, focusable: focusable) }
 public func TextField(id: String, value: String, placeholder: String = "") -> Element {
     .textField(id: id, value: value, placeholder: placeholder)
 }
