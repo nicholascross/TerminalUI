@@ -11,7 +11,7 @@ struct ViewportPlacement {
 struct PreparedSurface {
     let size: WidgetSize
     let revealsContent: Bool
-    let plan: any ResolvedSurface
+    let plan: ResolvedSurface
 }
 
 /// Resolves placements and reuses plans already needed for reveal or input.
@@ -57,19 +57,17 @@ final class FramePlacement {
         measurement.placeContent(in: node, size: size, theme: theme)
     }
 
-    /// Clipped branches with conditional layouts still establish their logical children.
-    /// Resolve only the allocations needed to reach those layouts.
-    func resolveParticipation(in node: LayoutNode, size: WidgetSize) {
-        guard node.requiresParticipationPlacement, size.width > 0, size.height > 0 else { return }
-        let layout = node.element.container?.layout ?? .fill
-        let contentSize = node.element.viewport.map { viewport($0, layout: layout, of: node, size: size).content.size } ?? size
-        let placed = content(of: node, size: contentSize)
-        for child in placed.children where child.node.requiresParticipationPlacement {
-            resolveParticipation(in: child.node, size: child.rect.inset(by: child.node.element.insets).size)
+    /// Establish navigation participation without resolving leaf input or drawing.
+    func resolveParticipation(size: WidgetSize) {
+        let bounds = MouseRect(column: 0, row: 0, width: size.width, height: size.height)
+        root.resolveParticipation(at: bounds.inset(by: root.element.insets).size) { node, size in
+            let layout = node.element.container?.layout ?? .fill
+            let allocation = node.element.viewport.map { viewportSize($0, layout: layout, of: node, size: size) } ?? size
+            return content(of: node, size: allocation)
         }
     }
 
-    func surface(_ surface: SurfaceElement, of node: LayoutNode, size: WidgetSize) -> any ResolvedSurface {
+    func surface(_ surface: SurfaceElement, of node: LayoutNode, size: WidgetSize) -> ResolvedSurface {
         let key = surface.stateKey
         let revealsContent = self.revealsContent(for: key)
         if let prepared = preparedSurfaces[ObjectIdentifier(node)], prepared.size == size, prepared.revealsContent == revealsContent {
@@ -77,7 +75,7 @@ final class FramePlacement {
         }
         let context = SurfacePlacementContext(size: size, theme: theme, resources: states.resources,
                                               tracksTextSource: tracksTextSource(for: node.element), revealsContent: revealsContent)
-        return states.place(surface, in: context, memo: &node.surfaceMemo)
+        return states.place(surface, in: context)
     }
 
     func revealsContent(for key: WidgetStateKey?) -> Bool {
@@ -96,9 +94,8 @@ final class FramePlacement {
         _ viewport: ElementContainer.Viewport, layout: ElementContainer.Layout, of node: LayoutNode, size: WidgetSize,
     ) -> ViewportPlacement {
         if let placed = viewportsOnRevealPath[ObjectIdentifier(node)] { return placed }
-        let width = size.width - viewport.gutterWidth(for: size.width)
-        let measuredHeight = measurement.measureContent(layout, in: node, width: width, theme: theme).1
-        let height = min(4096, max(size.height, measuredHeight))
+        let contentSize = viewportSize(viewport, layout: layout, of: node, size: size)
+        let width = contentSize.width, height = contentSize.height
         let limit = max(0, height - size.height)
         let state = states.viewport(for: viewport.stateKey)
         var offset = min(max(0, state.offset), limit)
@@ -116,6 +113,14 @@ final class FramePlacement {
             scroll: ResolvedViewport(offset: offset, limit: limit, pageSize: size.height),
             reveal: bounds.map { RevealBounds(row: $0.row - offset, height: min($0.height, size.height)) },
         )
+    }
+
+    private func viewportSize(
+        _ viewport: ElementContainer.Viewport, layout: ElementContainer.Layout, of node: LayoutNode, size: WidgetSize,
+    ) -> WidgetSize {
+        let width = size.width - viewport.gutterWidth(for: size.width)
+        let height = measurement.measureContent(layout, in: node, width: width, theme: theme).1
+        return WidgetSize(width: width, height: min(4096, max(size.height, height)))
     }
 
     private func reveal(in placement: ContentPlacement) -> RevealBounds? {

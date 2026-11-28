@@ -1,5 +1,6 @@
 /// The table owns column allocation, row selection and the index-based viewport.
-struct TableSurface: ElementSurface {
+struct TableSurface: RetainedSurface {
+    typealias State = Void
     let columns: [TableColumn]
     let rows: [TableRow]
     let selection: String?
@@ -14,29 +15,29 @@ struct TableSurface: ElementSurface {
 
     func layoutPreference(vertical: Bool) -> LayoutPreference { .flexible() }
 
-    func measure(_ context: SurfaceMeasureContext, memo: inout SurfaceLayoutMemo) -> WidgetSize {
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize {
         WidgetSize(width: context.width, height: rows.count + TablePlacement.reservedRows(bordered: bordered))
     }
 
-    func place(in context: SurfacePlacementContext, state: inout SurfaceState, memo: inout SurfaceLayoutMemo) -> any ResolvedSurface {
-        TablePlacement(self, size: context.size, offset: state.viewport.offset, revealsSelection: context.revealsContent)
+    func place(in context: SurfaceAllocation, state: inout Void) -> TablePlacement {
+        TablePlacement(self, size: context.size, offset: context.viewportOffset, revealsSelection: context.revealsContent)
     }
 
     func respond(
-        to event: TerminalEvent, hit: SurfaceHit?, context: SurfaceEventContext, state: inout SurfaceState,
+        to event: TerminalEvent, context: SurfaceInput<[TablePlacement.Item]>, state: inout Void,
     ) -> UIEventResult? {
         switch event {
         case let .mouse(mouse) where mouse.kind == .press:
-            return .rebuild(action: hit.map { .selectionChanged(context.id, $0.id) })
+            return .rebuild(action: context.hit.map { .selectionChanged(context.id, $0.id) })
         case let .key(key):
             guard !rows.isEmpty else { return nil }
-            if key == .enter, let submit = context.submitID { return .rebuild(action: .activated(submit)) }
+            if key == .enter, let submit = context.submitAction { return .rebuild(action: submit) }
             let index = selection.flatMap { selection in rows.firstIndex { $0.id == selection } } ?? 0
-            let step = max(1, state.viewport.resolved?.pageSize ?? 1)
+            let step = max(1, context.viewport?.pageSize ?? 1)
             guard let next = key.navigationIndex(from: index, count: rows.count, pageSize: step) else { return nil }
-            let offset = state.viewport.offset
-            if next < offset { state.viewport.requestedOffset = next }
-            if next >= offset + step { state.viewport.requestedOffset = next - step + 1 }
+            let offset = context.viewportOffset
+            if next < offset { context.scroll(to: next) }
+            if next >= offset + step { context.scroll(to: next - step + 1) }
             return .rebuild(action: .selectionChanged(context.id, rows[next].id))
         default:
             return nil
@@ -45,10 +46,15 @@ struct TableSurface: ElementSurface {
 }
 
 /// A table reserves its header and border before allocating visible body rows.
-private struct TablePlacement: ResolvedSurface {
+struct TablePlacement: RetainedSurfacePlacement {
+    struct Item {
+        let id: String
+        let bounds: MouseRect
+    }
+
     let table: TableSurface
     let scroll: ResolvedViewport
-    let rowBounds: [SurfaceHitRegion]
+    let rowBounds: [Item]
     let columnWidths: [Int]
     let left: Int
     let headerRow: Int
@@ -79,14 +85,18 @@ private struct TablePlacement: ResolvedSurface {
         self.firstRow = firstRow
         hasSelection = selectionIndex != nil
         rowBounds = rows.dropFirst(offset).prefix(capacity).enumerated().map { index, row in
-            SurfaceHitRegion(id: row.id, bounds: MouseRect(column: left, row: firstRow + index,
+            Item(id: row.id, bounds: MouseRect(column: left, row: firstRow + index,
                                                       width: max(0, size.width - 2 * left), height: 1))
         }
     }
 
     var viewport: ResolvedViewport? { scroll }
 
-    var input: (any SurfaceInputGeometry)? { SurfaceHitRegions(rowBounds) }
+    var input: [Item]? { rowBounds }
+
+    static func hit(at mouse: MouseEvent, input: [Item], context: SurfaceTargetContext) -> SurfaceHit? {
+        input.first(where: { $0.bounds.contains(mouse) }).map { SurfaceHit(id: $0.id) }
+    }
 
     private static func columnWidths(_ columns: [TableColumn], available: Int) -> [Int] {
         var remaining = max(0, available - min(available, max(0, columns.count - 1)))
@@ -115,61 +125,51 @@ private struct TablePlacement: ResolvedSurface {
     }
 }
 
-private extension TablePlacement {
-    func draw(in canvas: inout Canvas, context: ElementPaintContext) {
+extension TablePlacement {
+    func draw(in drawing: inout SurfaceDrawing) {
         let columns = table.columns, rows = table.rows, selected = table.selection, bordered = table.bordered
-        let element = context.element
-        let focusedID = context.focusedID
-        let originX = context.originX
-        let originY = context.originY
-        let contentWidth = context.contentWidth
-        let contentHeight = context.contentHeight
-        func resolved(_ role: TextRole, state: TextRole? = nil) -> TextStyle {
-            context.resolved(role, state: state)
-        }
+        let contentWidth = drawing.size.width
+        let contentHeight = drawing.size.height
         let widths = columnWidths
-        if bordered { drawBorder(widths: widths, context: context, canvas: &canvas) }
+        if bordered { drawBorder(widths: widths, drawing: &drawing) }
         func drawCells(_ cells: [String], row: Int, style: TextStyle) {
             var position = left + 2
             for (index, width) in widths.enumerated() {
                 guard row < contentHeight, position < contentWidth - left else { break }
                 if width > 0, index < cells.count {
-                    canvas.write(CellWidth.truncate(String(cells[index].prefix(100000).prefix { !$0.isNewline }), width: width),
-                                 x: originX + position, y: originY + row, style: style, clipWidth: width)
+                    drawing.write(CellWidth.truncate(String(cells[index].prefix(100000).prefix { !$0.isNewline }), width: width),
+                                 row: row, column: position, style: style, width: width)
                 }
                 position += width + 1
             }
         }
         if !bordered || contentHeight > 2 {
-            drawCells(columns.map(\.title), row: headerRow, style: resolved(.heading))
+            drawCells(columns.map(\.title), row: headerRow, style: drawing.resolved(.heading))
         }
-        let focused = focusedID == element.controlID
+        let focused = drawing.focused
         if rows.isEmpty, focused, scroll.pageSize > 0 {
-            canvas.write("> (empty)", x: originX + left, y: originY + firstRow,
-                         style: resolved(.focused), clipWidth: max(0, contentWidth - 2 * left))
+            drawing.write("> (empty)", row: firstRow, column: left,
+                          style: drawing.resolved(.focused), width: max(0, contentWidth - 2 * left))
         }
         for (index, placed) in rowBounds.enumerated() {
             let row = rows[scroll.offset + index]
             let chosen = row.id == selected
             let focusRow = focused && (chosen || (!hasSelection && index == 0))
-            let style = resolved(element.textRole, state: chosen || focusRow ? .selection : nil)
-            canvas.write(focusRow ? ">" : (chosen ? "•" : " "), x: originX + left,
-                         y: originY + placed.bounds.row, style: style, clipWidth: placed.bounds.width)
+            let style = drawing.resolved(drawing.role, state: chosen || focusRow ? .selection : nil)
+            drawing.write(focusRow ? ">" : (chosen ? "•" : " "), row: placed.bounds.row, column: left,
+                          style: style, width: placed.bounds.width)
             drawCells(row.cells, row: placed.bounds.row, style: style)
         }
     }
 
-    private func drawBorder(widths: [Int], context: ElementPaintContext, canvas: inout Canvas) {
-        let theme = context.theme
-        let contentWidth = context.contentWidth
-        let contentHeight = context.contentHeight
-        func resolved(_ role: TextRole, state: TextRole? = nil) -> TextStyle {
-            context.resolved(role, state: state)
-        }
+    private func drawBorder(widths: [Int], drawing: inout SurfaceDrawing) {
+        let theme = drawing.theme
+        let contentWidth = drawing.size.width
+        let contentHeight = drawing.size.height
         func write(_ text: String, _ row: Int, _ col: Int = 0, style: TextStyle? = nil) {
-            context.write(text, row: row, column: col, style: style, canvas: &canvas)
+            drawing.write(text, row: row, column: col, style: style)
         }
-        let borderStyle = resolved(.border, state: context.focusedID == context.element.controlID ? .activeBorder : nil)
+        let borderStyle = drawing.resolved(.border, state: drawing.focused ? .activeBorder : nil)
         if contentHeight > 1 {
             for row in 1 ..< contentHeight - 1 {
                 write(theme.borders.vertical, row, style: borderStyle)
@@ -180,8 +180,7 @@ private extension TablePlacement {
             guard row < contentHeight else { return }
             write(left, row, style: borderStyle)
             if contentWidth > 2 {
-                let columns = (context.originX + 1) ..< (context.originX + contentWidth - 1)
-                canvas.drawHorizontalStroke(theme.borders.horizontal, columns: columns, row: context.originY + row, style: borderStyle)
+                drawing.horizontalStroke(theme.borders.horizontal, columns: 1 ..< (contentWidth - 1), row: row, style: borderStyle)
             }
             if contentWidth > 1 { write(right, row, contentWidth - 1, style: borderStyle) }
             var position = 3

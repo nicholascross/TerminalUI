@@ -1,5 +1,5 @@
 /// Layout and drawing for a title, optional header, and outlined content area.
-struct Outline: ContainerLayout {
+struct Outline: ElementLayout {
     let title: String
     let hasHeader: Bool
     let minimumHeaderWidth: Int
@@ -27,6 +27,10 @@ struct Outline: ContainerLayout {
         guard hasHeader, let header = subviews.first else { return 0 }
         let labelWidth = title.isEmpty ? 0 : CellWidth.length(of: title) + 3
         return min(available, labelWidth + header.sizeThatFits(width: max(1, available - labelWidth)).width)
+    }
+
+    func sizing(subviews: [LayoutSubview]) -> (width: LayoutPreference, height: LayoutPreference) {
+        sizing(subviews: subviews, insets: .init())
     }
 
     func sizing(subviews: [LayoutSubview], insets: Insets) -> (width: LayoutPreference, height: LayoutPreference) {
@@ -64,61 +68,58 @@ struct Outline: ContainerLayout {
         min(CellWidth.length(of: title), max(0, width - 2 - minimumHeaderWidth - 3))
     }
 
-    func draw(_ decoration: ElementContainer.DecorationContext, canvas: inout Canvas) {
-        let context = decoration.drawing
-        let borders = context.theme.borders
-        let width = context.contentWidth, height = context.contentHeight
-        let role: TextRole = context.element.modalID == nil ? .border : .dialog
-        let border = context.resolved(role, state: decoration.containsFocus ? .activeBorder : nil)
+    var decoration: ContainerDecoration {
+        ContainerDecoration(insets: .all(1), repaintAsUnit: false, background: drawTitle, foreground: drawBorder)
+    }
+
+    private func drawTitle(in drawing: inout SurfaceDrawing) {
+        let borders = drawing.theme.borders
+        let width = drawing.size.width
+        let role: TextRole = drawing.isModal ? .dialog : .border
+        let border = drawing.resolved(role, state: drawing.containsFocus ? .activeBorder : nil)
         let horizontal = String(repeating: borders.horizontal, count: max(0, width - 2))
-        if !decoration.repaintingDescendant {
-            context.write(borders.topLeft + horizontal + (width > 1 ? borders.topRight : ""), row: 0, style: border, canvas: &canvas)
-            let marker = decoration.containsFocus ? ">" : " "
-            let heading = context.resolved(.heading)
-            if hasHeader, width > 2 {
-                let available = visibleTitleWidth(in: width)
-                if available > 0 {
-                    context.write(marker + CellWidth.truncate(title, width: available) + " ", row: 0, column: 1,
-                                  style: heading, canvas: &canvas)
-                }
-            } else if width > 4 {
-                canvas.write(marker + title + " ", x: context.originX + 1, y: context.originY, style: heading, clipWidth: width - 2)
+        drawing.write(borders.topLeft + horizontal + (width > 1 ? borders.topRight : ""), row: 0, style: border)
+        let marker = drawing.containsFocus ? ">" : " "
+        let heading = drawing.resolved(.heading)
+        if hasHeader, width > 2 {
+            let available = visibleTitleWidth(in: width)
+            if available > 0 {
+                drawing.write(marker + CellWidth.truncate(title, width: available) + " ", row: 0, column: 1, style: heading)
             }
-        }
-        if height > 1 {
-            context.write(borders.bottomLeft + horizontal + (width > 1 ? borders.bottomRight : ""), row: height - 1,
-                          style: border, canvas: &canvas)
-        }
-        if height > 2 {
-            for row in 1 ..< height - 1 {
-                context.write(borders.vertical, row: row, style: border, canvas: &canvas)
-                if width > 1 {
-                    context.write(borders.vertical, row: row, column: width - 1, style: border, canvas: &canvas)
-                }
-            }
+        } else if width > 4 {
+            drawing.write(marker + title + " ", row: 0, column: 1, style: heading, width: width - 2)
         }
     }
 
-    func joinStrokes(_ decoration: ElementContainer.DecorationContext, canvas: inout Canvas) {
-        let context = decoration.drawing
-        let width = context.contentWidth, height = context.contentHeight
-        guard width > 2, height > 2 else { return }
-        let interior = (context.originX + 1) ..< context.originX + width - 1
-        let role: TextRole = context.element.modalID == nil ? .border : .dialog
-        for row in 1 ..< height - 1 where canvas.hasHorizontalStroke(columns: interior, row: context.originY + row) {
-            let style = canvas.cell(atX: interior.lowerBound, y: context.originY + row)?.style ?? context.resolved(role)
-            context.write(context.theme.borders.leftJoin, row: row, style: style, canvas: &canvas)
-            context.write(context.theme.borders.rightJoin, row: row, column: width - 1, style: style, canvas: &canvas)
+    private func drawBorder(in drawing: inout SurfaceDrawing) {
+        let borders = drawing.theme.borders
+        let width = drawing.size.width, height = drawing.size.height
+        let role: TextRole = drawing.isModal ? .dialog : .border
+        let border = drawing.resolved(role, state: drawing.containsFocus ? .activeBorder : nil)
+        if height > 1 {
+            let horizontal = String(repeating: borders.horizontal, count: max(0, width - 2))
+            drawing.write(borders.bottomLeft + horizontal + (width > 1 ? borders.bottomRight : ""), row: height - 1, style: border)
+        }
+        if height > 2 {
+            for row in 1 ..< height - 1 {
+                if width > 2, let style = drawing.horizontalStrokeStyle(columns: 1 ..< width - 1, row: row) {
+                    drawing.write(borders.leftJoin, row: row, style: style)
+                    drawing.write(borders.rightJoin, row: row, column: width - 1, style: style)
+                } else {
+                    drawing.write(borders.vertical, row: row, style: border)
+                    if width > 1 { drawing.write(borders.vertical, row: row, column: width - 1, style: border) }
+                }
+            }
         }
     }
 
     static func resizeHandle(edge: PanelResizeEdge, visible: Bool) -> LayoutResizeHandle {
-        let draw: ((MouseRect, Theme, TextStyle, inout Canvas) -> Void)? = visible ? { rect, theme, style, canvas in
-            let column = edge == .top ? rect.column + rect.width - 1 : rect.column + rect.width / 2
-            let row = rect.row + rect.height / 2
+        let draw: ((TextStyle, inout SurfaceDrawing) -> Void)? = visible ? { style, drawing in
+            let column = edge == .top ? drawing.size.width - 1 : drawing.size.width / 2
+            let row = drawing.size.height / 2
             var marker = style
-            if let cell = canvas.cell(atX: column, y: row) { marker.background = cell.style.background }
-            canvas.write(theme.borders.cross, x: column, y: row, style: marker, clipWidth: 1)
+            if let background = drawing.background(column: column, row: row) { marker.background = background }
+            drawing.write(drawing.theme.borders.cross, row: row, column: column, style: marker, width: 1)
         } : nil
         return LayoutResizeHandle(bounds: { size in
             if edge.vertical {

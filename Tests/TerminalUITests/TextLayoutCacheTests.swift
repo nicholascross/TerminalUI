@@ -130,10 +130,10 @@ struct TextLayoutCacheTests {
         #expect(cache.cost <= 100)
     }
 
-    @Test func `node reuse refreshes recency without pinning evicted layouts`() {
+    @Test func `paragraph reuse refreshes recency without pinning evicted layouts`() {
         let cache = TextLayoutCache(budget: 100)
         let renderer = makeRenderer(cache: cache)
-        let node = renderer.updateTree(.paragraph("one"))
+        renderer.updateTree(.paragraph("one"))
         func draw() -> String {
             renderer.renderGrid(width: 8, height: 1, environment: RenderEnvironment(theme: Theme(), focusedID: nil)).lines[0]
         }
@@ -141,10 +141,8 @@ struct TextLayoutCacheTests {
         _ = cache.layout("two", width: 8)
         #expect(draw().hasPrefix("one"))
         _ = cache.layout("three", width: 8)
-        #expect(node.surfaceMemo.value != nil)
         #expect(cache.layoutCount == 3)
         _ = cache.layout("four", width: 8)
-        #expect(node.surfaceMemo.value == nil)
         #expect(draw().hasPrefix("one"))
         #expect(cache.layoutCount == 5)
         #expect(cache.cost <= 100)
@@ -156,10 +154,9 @@ struct TextLayoutCacheTests {
         let cost = cache.cost
         let text = String(repeating: "x", count: 200)
         let renderer = makeRenderer(cache: cache)
-        let node = renderer.updateTree(.paragraph(text))
+        renderer.updateTree(.paragraph(text))
         let frame = renderer.renderGrid(width: 8, height: 25, environment: RenderEnvironment(theme: Theme(), focusedID: nil))
         #expect(frame.lines == Array(repeating: "xxxxxxxx", count: 25))
-        #expect(node.surfaceMemo.value == nil)
         #expect(cache.cost == cost)
         #expect(cache.layout("one", width: 8).lines == ["one"])
         #expect(cache.layoutCount == 2)

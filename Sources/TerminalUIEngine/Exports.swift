@@ -56,7 +56,25 @@ public typealias SurfaceInput<Geometry> = TerminalUICore.SurfaceInput<Geometry>
 public typealias SurfaceMeasurement = TerminalUICore.SurfaceMeasurement
 public typealias SurfaceResources = TerminalUICore.SurfaceResources
 
-/// TerminalUIInput
+public typealias ContainerDecoration = TerminalUICore.ContainerDecoration
+public typealias LayoutResizeConstraints = TerminalUICore.LayoutResizeConstraints
+public typealias LayoutResizeHandle = TerminalUICore.LayoutResizeHandle
+public typealias MouseRect = TerminalUICore.MouseRect
+public typealias ResizableElementLayout = TerminalUICore.ResizableElementLayout
+public typealias ResizableLayoutPlacement = TerminalUICore.ResizableLayoutPlacement
+public typealias SelectableTextSource = TerminalUICore.SelectableTextSource
+public typealias SurfaceCaptureContext<Geometry> = TerminalUICore.SurfaceCaptureContext<Geometry>
+public typealias SurfaceCaptureEvent = TerminalUICore.SurfaceCaptureEvent
+public typealias SurfaceEffects = TerminalUICore.SurfaceEffects
+public typealias SurfaceHit = TerminalUICore.SurfaceHit
+public typealias SurfacePointerCapture<State, Geometry> = TerminalUICore.SurfacePointerCapture<State, Geometry>
+public typealias SurfaceTextLayout = TerminalUICore.SurfaceTextLayout
+public typealias SurfaceTargetContext = TerminalUICore.SurfaceTargetContext
+public typealias TextSourceMap = TerminalUICore.TextSourceMap
+public typealias WrappedText = TerminalUICore.WrappedText
+public typealias WrappedStyledText = TerminalUICore.WrappedStyledText
+
+// TerminalUIInput
 public typealias InputDecoder = TerminalUIInput.InputDecoder
 
 // TerminalUIRendering

@@ -1,5 +1,4 @@
 import TerminalUICore
-import TerminalUILayoutEngine
 
 /// Transient state is keyed by control kind and ID; application values stay in Element.
 struct WidgetState {
@@ -36,11 +35,11 @@ package final class WidgetStateStore {
     package func surfaceState(for key: WidgetStateKey) -> SurfaceState { self[key].surface }
 
     package func place(
-        _ surface: SurfaceElement, in context: SurfacePlacementContext, memo: inout SurfaceLayoutMemo,
-    ) -> any ResolvedSurface {
+        _ surface: SurfaceElement, in context: SurfacePlacementContext,
+    ) -> ResolvedSurface {
         let key = surface.stateKey
         var state = key.map(surfaceState(for:)) ?? SurfaceState()
-        let placement = surface.content.place(in: context, state: &state, memo: &memo)
+        let placement = surface.content.place(context, &state)
         if let key {
             if let viewport = placement.viewport { state.viewport.accept(viewport) }
             self[key].surface = state
@@ -62,19 +61,33 @@ package final class WidgetStateStore {
 
     package func revealsContent(in key: WidgetStateKey) -> Bool { !manuallyScrolled.contains(key) }
 
+    func respond(to event: TerminalEvent, on element: Element, focused: Bool, theme: Theme,
+                 effects: SurfaceInputEffects) -> UIEventResult? {
+        guard case let .surface(surface) = element.kind else { return nil }
+        return respond(to: event, surface: surface, submitID: element.submitID, focused: focused,
+                       theme: theme, effects: effects)
+    }
+
     func respond(
-        to event: TerminalEvent, on element: Element, hit: SurfaceHit? = nil, focused: Bool, theme: Theme,
-        geometry: (any SurfaceInputGeometry)? = nil, effects: SurfaceInputEffects? = nil,
+        to event: TerminalEvent, surface: SurfaceElement, submitID: String?, hit: SurfaceHit? = nil,
+        focused: Bool, theme: Theme, geometry: SurfaceInputGeometry? = nil, size: WidgetSize? = nil,
+        effects: SurfaceInputEffects,
     ) -> UIEventResult? {
-        guard case let .surface(surface) = element.kind, let id = surface.id else { return nil }
-        let context = SurfaceEventContext(id: id, focused: focused, theme: theme, submitID: element.submitID,
-                                          geometry: geometry, resources: resources, actionIDs: surface.actionIDs, effects: effects)
+        let context = SurfaceEventContext(id: surface.id ?? "", focused: focused, size: size, theme: theme,
+                                          submitID: submitID, geometry: geometry, resources: resources,
+                                          actionIDs: surface.actionIDs, effects: effects)
         if let key = surface.stateKey {
-            return surface.content.respond(to: event, hit: hit, context: context, state: &self[key].surface)
+            var state = self[key].surface
+            let response = surface.content.respond(to: event, hit: hit, context: context, state: &state)
+            if let offset = effects.requestedOffset { state.viewport.requestedOffset = offset }
+            self[key].surface = state
+            return response
         }
         var state = SurfaceState()
         return surface.content.respond(to: event, hit: hit, context: context, state: &state)
     }
+
+    func rememberSurfaceState(_ state: SurfaceState, for key: WidgetStateKey) { self[key].surface = state }
 
     package func resumeAutomaticVisibility() {
         manuallyScrolled.removeAll()

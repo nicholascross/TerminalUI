@@ -2,7 +2,6 @@
 public struct Element {
     package indirect enum Kind {
         case surface(SurfaceElement)
-        case custom(any CustomWidget)
         case container(ElementContainer)
         case component(any ComponentDescriptor)
         case boundary(ComponentBoundary, Element)
@@ -55,11 +54,11 @@ public struct Element {
     public static func paragraph(_ spans: [TextSpan]) -> Self { .surface(TextSurface(content: .paragraph(.styled(spans)))) }
     /// Set to false to give each source line one row and clip overflow at the right edge.
     public func wrapping(_ enabled: Bool) -> Self {
-        guard case var .surface(surface) = kind, var text = surface.content as? TextSurface,
+        guard case var .surface(surface) = kind, var text = surface.content.value(as: TextSurface.self),
               case .paragraph = text.content else { return self }
         var copy = self
         text.wraps = enabled
-        surface.content = text
+        surface.content = SurfaceImplementation(text)
         copy.kind = .surface(surface)
         return copy
     }
@@ -89,8 +88,8 @@ public struct Element {
     private static func outlinedContainer(title: String, children: [Self], minimumHeaderWidth: Int = 0) -> ElementContainer {
         let outline = Outline(title: title, hasHeader: children.count > 1, minimumHeaderWidth: minimumHeaderWidth)
         var container = ElementContainer(layout: .custom(outline), children: children)
-        container.decoration = .init(draw: outline.draw, finish: outline.joinStrokes)
-        container.decorationInsets = .all(1)
+        container.decoration = outline.decoration
+        container.decorationInsets = outline.decoration.insets
         container.focusesDescendantOnPress = true
         return container
     }
@@ -103,11 +102,20 @@ public struct Element {
         preferredSize: Int? = nil, showsHandle: Bool = true, onResize: (@MainActor (Int) -> Void)? = nil,
     ) -> Self {
         guard let container, container.decorationInsets != nil, container.modalID == nil else { return self }
-        let resize = LayoutResize(id: id, edge: edge, minimum: minimum, maximum: maximum, preferredSize: preferredSize)
-        return resizingLayout(resize, handle: Outline.resizeHandle(edge: edge, visible: showsHandle), onResize: onResize)
+        return resizable(id: id, edge: edge, minimum: minimum, maximum: maximum, preferredSize: preferredSize,
+                         handle: Outline.resizeHandle(edge: edge, visible: showsHandle), onResize: onResize)
     }
 
-    package func resizingLayout(_ resize: LayoutResize, handle: LayoutResizeHandle,
+    /// Offers this child's allocation for negotiation by its parent layout.
+    public func resizable(
+        id: String, edge: PanelResizeEdge, minimum: Int = 0, maximum: Int? = nil, preferredSize: Int? = nil,
+        handle: LayoutResizeHandle, onResize: (@MainActor (Int) -> Void)? = nil,
+    ) -> Self {
+        resizingLayout(LayoutResize(id: id, edge: edge, minimum: minimum, maximum: maximum, preferredSize: preferredSize),
+                       handle: handle, onResize: onResize)
+    }
+
+    private func resizingLayout(_ resize: LayoutResize, handle: LayoutResizeHandle,
                                 onResize: (@MainActor (Int) -> Void)? = nil) -> Self {
         var copy = self
         copy.layoutResize = resize
@@ -237,18 +245,54 @@ public struct Element {
         container.layerPresentation = presentation
         return .container(container)
     }
-    public static func custom(_ widget: any CustomWidget) -> Self { .init(kind: .custom(widget)) }
+    public static func custom(_ widget: any CustomWidget) -> Self {
+        .surface(LegacyWidgetSurface(widget: widget), id: widget.id, focusable: widget.isFocusable,
+                 identityType: type(of: widget), receivesUnaddressedInput: true)
+    }
     /// Hosts ordinary children using a custom measurement and placement strategy.
     public static func layout(_ strategy: any ElementLayout, children: [Self]) -> Self {
         .container(.init(layout: .custom(strategy), children: children))
     }
 
-    package static func surface(
-        _ surface: any ElementSurface, id: String? = nil, focusable: Bool = false, scrollable: Bool = false,
-        retainsState: Bool = false, stateVariant: AnyHashable? = nil,
+    /// Draws around this container's real children. The layout supplies their positions.
+    public func decorated(_ decoration: ContainerDecoration, focusesDescendantOnPress: Bool = false) -> Self {
+        guard var container else { return self }
+        var copy = self
+        container.decoration = decoration
+        container.decorationInsets = decoration.insets
+        container.focusesDescendantOnPress = focusesDescendantOnPress
+        copy.kind = .container(container)
+        return copy
+    }
+
+    /// Lets a child represent this group and handle keys left unhandled by its peers.
+    public func focusDelegating(
+        toChild index: Int, fallbackKeys: [KeyEvent], onPress: Bool = false,
+        afterAction: @escaping (UIAction, String) -> Bool = { _, _ in false },
     ) -> Self {
-        var element = Self(kind: .surface(SurfaceElement(content: surface, id: id, scrollable: scrollable,
-                                                         retainsState: retainsState || scrollable, stateVariant: stateVariant)))
+        guard var container, container.children.indices.contains(index) else { return self }
+        var copy = self
+        container.focusDelegation = .init(childIndex: index, fallbackKeys: fallbackKeys, requestsFocusOnPress: onPress,
+                                         requestsFocusAfter: afterAction)
+        copy.kind = .container(container)
+        return copy
+    }
+
+    /// Controls keyboard focus eligibility while preserving pointer input.
+    public func focusable(_ allowed: Bool) -> Self {
+        var copy = self
+        copy.allowsFocus = allowed
+        return copy
+    }
+
+    package static func surface(
+        _ surface: some RetainedSurface, id: String? = nil, focusable: Bool = false, scrollable: Bool = false,
+        retainsState: Bool = false, stateVariant: AnyHashable? = nil, identityType: Any.Type? = nil,
+        receivesUnaddressedInput: Bool = false,
+    ) -> Self {
+        var element = Self(kind: .surface(SurfaceElement(content: SurfaceImplementation(surface, identityType: identityType), id: id,
+                                                         scrollable: scrollable, retainsState: retainsState || scrollable,
+                                                         stateVariant: stateVariant, receivesUnaddressedInput: receivesUnaddressedInput)))
         element.allowsFocus = focusable
         return element
     }
@@ -340,16 +384,19 @@ public struct Element {
 }
 
 
-private struct EmptySurface: ElementSurface, ResolvedSurface {
+private struct EmptySurface: RetainedSurface, RetainedSurfacePlacement {
+    typealias State = Void
+    typealias Input = Void
+
     var measurementKey: AnyHashable? { 0 }
 
     func layoutPreference(vertical: Bool) -> LayoutPreference { .flexible() }
 
-    func measure(_ context: SurfaceMeasureContext, memo: inout SurfaceLayoutMemo) -> WidgetSize {
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize {
         WidgetSize(width: 0, height: 0)
     }
 
-    func place(in context: SurfacePlacementContext, state: inout SurfaceState, memo: inout SurfaceLayoutMemo) -> any ResolvedSurface { self }
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
 
-    func draw(in canvas: inout Canvas, context: ElementPaintContext) {}
+    func draw(in drawing: inout SurfaceDrawing) {}
 }

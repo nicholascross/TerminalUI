@@ -1,6 +1,17 @@
-struct TextSurface: ElementSurface, SelectableTextSource {
+struct TextSurface: RetainedSurface, SelectableTextSource {
+    typealias State = Void
     let content: TextContent
     var wraps = true
+    private let paragraph: SurfaceTextLayout?
+
+    init(content: TextContent) {
+        self.content = content
+        switch content {
+        case .line: paragraph = nil
+        case let .paragraph(.plain(text)): paragraph = SurfaceTextLayout(text)
+        case let .paragraph(.styled(spans)): paragraph = SurfaceTextLayout(spans)
+        }
+    }
 
     private struct Measurement: Hashable {
         let content: TextContent
@@ -17,9 +28,9 @@ struct TextSurface: ElementSurface, SelectableTextSource {
 
     var measurementKey: AnyHashable? { Measurement(content: content, wraps: wraps) }
 
-    func measure(_ context: SurfaceMeasureContext, memo: inout SurfaceLayoutMemo) -> WidgetSize {
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize {
         let width = context.width
-        switch resolve(width: width, tracksSource: context.tracksTextSource, cache: context.resources.textLayouts, memo: &memo) {
+        switch resolve(width: width, tracksSource: context.tracksTextSource, resources: context.resources) {
         case let .line(line):
             return WidgetSize(width: min(width, CellWidth.length(of: line)), height: 1)
         case let .plain(layout):
@@ -29,27 +40,23 @@ struct TextSurface: ElementSurface, SelectableTextSource {
         }
     }
 
-    func place(in context: SurfacePlacementContext, state: inout SurfaceState, memo: inout SurfaceLayoutMemo) -> any ResolvedSurface {
-        let body = resolve(width: context.size.width, tracksSource: context.tracksTextSource, cache: context.resources.textLayouts, memo: &memo)
+    func place(in context: SurfaceAllocation, state: inout Void) -> TextPlacement {
+        let body = resolve(width: context.size.width, tracksSource: context.tracksTextSource, resources: context.resources)
         return TextPlacement(body: body, wraps: wraps)
     }
 
-    private func resolve(width: Int, tracksSource: Bool, cache: TextLayoutCache, memo: inout SurfaceLayoutMemo) -> TextPlacement.Body {
+    private func resolve(width: Int, tracksSource: Bool, resources: SurfaceResources) -> TextPlacement.Body {
         let offered = wraps ? width : nil
-        switch content {
-        case let .line(text):
-            return .line(TextContent.firstLine(of: text))
-        case let .paragraph(.plain(text)):
-            let entry = cache.entry(text, width: offered, tracksSource: tracksSource, reusing: memo.value as? TextLayoutCache.Entry)
-            memo.value = entry
-            guard case let .plain(layout) = entry.layout else { preconditionFailure("Expected plain text layout") }
-            return .plain(layout)
-        case let .paragraph(.styled(spans)):
-            let entry = cache.entry(spans, width: offered, tracksSource: tracksSource, reusing: memo.value as? TextLayoutCache.Entry)
-            memo.value = entry
-            guard case let .styled(layout) = entry.layout else { preconditionFailure("Expected styled text layout") }
-            return .styled(layout, spans)
+        if let paragraph {
+            switch paragraph.wrap(width: offered, tracksSource: tracksSource, using: resources) {
+            case let .plain(layout): return .plain(layout)
+            case let .styled(layout):
+                guard case let .paragraph(.styled(spans)) = content else { preconditionFailure("Expected a styled source") }
+                return .styled(layout, spans)
+            }
         }
+        guard case let .line(text) = content else { preconditionFailure("Expected a line source") }
+        return .line(TextContent.firstLine(of: text))
     }
 
     func hasSameSource(as other: any SelectableTextSource) -> Bool {
@@ -60,7 +67,8 @@ struct TextSurface: ElementSurface, SelectableTextSource {
     func text(in range: Range<Int>) -> String? { content.text(in: range) }
 }
 
-private struct TextPlacement: ResolvedSurface {
+struct TextPlacement: RetainedSurfacePlacement {
+    typealias Input = Void
     enum Body {
         case line(String)
         case plain(WrappedText)
@@ -70,69 +78,38 @@ private struct TextPlacement: ResolvedSurface {
     let body: Body
     let wraps: Bool
 
-    func draw(in canvas: inout Canvas, context: ElementPaintContext) {
+    func draw(in drawing: inout SurfaceDrawing) {
         switch body {
-        case let .line(line): drawLine(line, context: context, canvas: &canvas)
-        case let .plain(layout): drawParagraph(layout, context: context, canvas: &canvas)
-        case let .styled(layout, spans): drawParagraph(layout, spans: spans, context: context, canvas: &canvas)
-        }
-    }
-
-    private func drawLine(_ line: String, context: ElementPaintContext, canvas: inout Canvas) {
-        let truncated = CellWidth.truncate(line, width: context.contentWidth)
-        let offset = Alignment.offset(context.element.alignment, in: context.contentWidth - CellWidth.length(of: truncated))
-        let owner = context.selectionOwner
-        let selection = owner.map { Canvas.SelectionSource(owner: $0, map: sourceMap(for: truncated, in: line)) }
-        context.write(truncated, row: 0, column: offset, canvas: &canvas, selection: selection)
-    }
-
-    private func drawParagraph(_ layout: WrappedText, context: ElementPaintContext, canvas: inout Canvas) {
-        let owner = context.selectionOwner
-        let alignment = context.element.alignment
-        for row in visibleRows(layout.lines.count, context: context, canvas: canvas) {
-            let line = layout.lines[row]
-            let offset = alignment == nil ? 0 : Alignment.offset(alignment, in: context.contentWidth - CellWidth.length(of: line))
-            let sourceMap = owner == nil ? nil : layout.sourceMaps?[row]
-            let selection = source(owner: owner, map: sourceMap)
-            context.write(line, row: row, column: offset, canvas: &canvas, selection: selection)
-            extendClippedLineSelection(row, owner: owner, map: sourceMap, context: context, canvas: &canvas)
-        }
-    }
-
-    private func drawParagraph(_ layout: WrappedStyledText, spans: [TextSpan], context: ElementPaintContext, canvas: inout Canvas) {
-        let lines = layout.lines
-        let owner = context.selectionOwner
-        for row in visibleRows(lines.count, context: context, canvas: canvas) {
-            let line = lines[row]
-            let offset = Alignment.offset(context.element.alignment, in: context.contentWidth - line.width)
-            for run in line.runs {
-                if offset + run.column >= context.contentWidth { break }
-                let span = spans[run.spanIndex]
-                let style = span.style.applying(to: context.resolved(span.role))
-                context.write(run.text, row: row, column: offset + run.column, style: style,
-                              canvas: &canvas, selection: source(owner: owner, map: run.sourceMap))
+        case let .line(line):
+            let truncated = CellWidth.truncate(line, width: drawing.size.width)
+            let offset = Alignment.offset(drawing.alignment, in: drawing.size.width - CellWidth.length(of: truncated))
+            let source = drawing.tracksTextSource ? sourceMap(for: truncated, in: line) : nil
+            drawing.write(truncated, row: 0, column: offset, source: source)
+        case let .plain(layout):
+            for row in visibleRows(layout.lines.count, drawing: drawing) {
+                let line = layout.lines[row]
+                let offset = drawing.alignment.map { Alignment.offset($0, in: drawing.size.width - CellWidth.length(of: line)) } ?? 0
+                let source = drawing.tracksTextSource ? layout.sourceMaps?[row] : nil
+                drawing.write(line, row: row, column: offset, source: source)
+                if !wraps, let end = source?.sourceEnd { drawing.extendSelection(row: row, through: end) }
             }
-            extendClippedLineSelection(row, owner: owner, map: line.runs.last?.sourceMap, context: context, canvas: &canvas)
+        case let .styled(layout, spans):
+            for row in visibleRows(layout.lines.count, drawing: drawing) {
+                let line = layout.lines[row]
+                let offset = Alignment.offset(drawing.alignment, in: drawing.size.width - line.width)
+                for run in line.runs {
+                    if offset + run.column >= drawing.size.width { break }
+                    let span = spans[run.spanIndex]
+                    let style = span.style.applying(to: drawing.resolved(span.role))
+                    drawing.write(run.text, row: row, column: offset + run.column, style: style, source: run.sourceMap)
+                }
+                if !wraps, let end = line.runs.last?.sourceMap?.sourceEnd { drawing.extendSelection(row: row, through: end) }
+            }
         }
     }
 
-    private func visibleRows(_ count: Int, context: ElementPaintContext, canvas: Canvas) -> Range<Int> {
-        let first = max(0, canvas.visibleRows.lowerBound - context.originY)
-        let end = min(count, context.contentHeight, canvas.visibleRows.upperBound - context.originY)
-        return first ..< max(first, end)
-    }
-
-    private func source(owner: ObjectIdentifier?, map: TextSourceMap?) -> Canvas.SelectionSource? {
-        guard let owner, let map else { return nil }
-        return Canvas.SelectionSource(owner: owner, map: map)
-    }
-
-    private func extendClippedLineSelection(
-        _ row: Int, owner: ObjectIdentifier?, map: TextSourceMap?, context: ElementPaintContext, canvas: inout Canvas,
-    ) {
-        guard !wraps, let owner, let end = map?.sourceEnd else { return }
-        canvas.extendSelection(through: end, owner: owner, row: context.originY + row,
-                               columns: context.originX ..< context.originX + context.contentWidth)
+    private func visibleRows(_ count: Int, drawing: borrowing SurfaceDrawing) -> Range<Int> {
+        drawing.visibleRows.clamped(to: 0 ..< count)
     }
 
     private func sourceMap(for drawn: String, in original: String) -> TextSourceMap {

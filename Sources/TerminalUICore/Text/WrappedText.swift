@@ -1,10 +1,10 @@
 import Foundation
 
 /// Text layout shared by measurement and painting at one available width.
-package struct WrappedText {
-    package let lines: [String]
-    package let sourceMaps: [TextSourceMap]?
-    package let width: Int
+public struct WrappedText {
+    public let lines: [String]
+    public let sourceMaps: [TextSourceMap]?
+    public let width: Int
 
     package init(_ text: String, width available: Int?, tracksSource: Bool = false) {
         let (lines, sourceMaps) = Self.wrap(text, width: available, tracksSource: tracksSource)

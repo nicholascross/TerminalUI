@@ -1,21 +1,22 @@
-struct ButtonSurface: ElementSurface, ResolvedSurface, SurfaceInputGeometry {
+struct ButtonSurface: RetainedSurface, RetainedSurfacePlacement {
+    typealias State = Void
     let title: String
 
     var measurementKey: AnyHashable? { title }
 
-    func measure(_ context: SurfaceMeasureContext, memo: inout SurfaceLayoutMemo) -> WidgetSize {
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize {
         WidgetSize(width: CellWidth.length(of: title) + 3 + (context.enabled ? 0 : 11), height: 1)
     }
 
-    func place(in context: SurfacePlacementContext, state: inout SurfaceState, memo: inout SurfaceLayoutMemo) -> any ResolvedSurface { self }
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
 
-    var input: (any SurfaceInputGeometry)? { self }
+    var input: String? { "" }
 
-    func hit(at mouse: MouseEvent) -> SurfaceHit? { SurfaceHit(id: "", matchesRelease: true) }
+    static func hit(at mouse: MouseEvent, input: String, context: SurfaceTargetContext) -> SurfaceHit? {
+        SurfaceHit(id: input, matchesRelease: true)
+    }
 
-    func respond(
-        to event: TerminalEvent, hit: SurfaceHit?, context: SurfaceEventContext, state: inout SurfaceState,
-    ) -> UIEventResult? {
+    func respond(to event: TerminalEvent, context: SurfaceInput<String>, state: inout Void) -> UIEventResult? {
         switch event {
         case .key(.enter), .key(.character(" ")):
             return .rebuild(action: .activated(context.id))
@@ -26,10 +27,9 @@ struct ButtonSurface: ElementSurface, ResolvedSurface, SurfaceInputGeometry {
         }
     }
 
-    func draw(in canvas: inout Canvas, context: ElementPaintContext) {
-        let role: TextRole = context.element.textRole == .normal ? .action : context.element.textRole
-        let focused = context.focusedID == context.element.controlID
-        let text = "\(focused ? ">" : " ")[\(title)]\(context.active ? "" : " (disabled)")"
-        context.write(text, row: 0, style: context.resolved(role, state: focused ? .focused : nil), canvas: &canvas)
+    func draw(in drawing: inout SurfaceDrawing) {
+        let role = drawing.role == .normal ? .action : drawing.role
+        let text = "\(drawing.focused ? ">" : " ")[\(title)]\(drawing.enabled ? "" : " (disabled)")"
+        drawing.write(text, row: 0, style: drawing.resolved(role, state: drawing.focused ? .focused : nil))
     }
 }

@@ -12,6 +12,4 @@ public struct ListRow: Equatable, Sendable {
         self.isEnabled = isEnabled
         self.activationID = activationID
     }
-
-    package var displayTitle: String { isEnabled ? title : "[disabled] " + title }
 }

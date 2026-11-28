@@ -1,5 +1,5 @@
 /// Relates UTF-8 ranges in a drawn string to their original text.
-package struct TextSourceMap {
+public struct TextSourceMap {
     package struct Span {
         package let drawn: Range<Int>
         let source: Range<Int>
@@ -8,21 +8,22 @@ package struct TextSourceMap {
         package func sourceRange(for bytes: Range<Int>) -> Range<Int> {
             guard drawn.count == source.count else { return source }
             let clipped = drawn.clamped(to: bytes)
-            let start = source.lowerBound + clipped.lowerBound - drawn.lowerBound
+            let start = source.lowerBound + (clipped.lowerBound - drawn.lowerBound)
             return start ..< (start + clipped.count)
         }
     }
 
     package private(set) var spans: [Span] = []
-    package var sourceEnd: Int? { spans.last?.source.upperBound }
+    public var sourceEnd: Int? { spans.last?.source.upperBound }
 
-    package init() {}
+    public init() {}
 
-    package mutating func append(byteCount: Int, source: Range<Int>) {
-        guard byteCount > 0 else { return }
+    public mutating func append(byteCount: Int, source: Range<Int>) {
+        guard byteCount > 0, source.lowerBound >= 0 else { return }
         let last = spans.last
         let start = last?.drawn.upperBound ?? 0
-        let end = start + byteCount
+        let (end, overflow) = start.addingReportingOverflow(byteCount)
+        guard !overflow else { return }
         if let last {
             if last.source == source {
                 spans[spans.count - 1] = Span(drawn: last.drawn.lowerBound ..< end, source: source)

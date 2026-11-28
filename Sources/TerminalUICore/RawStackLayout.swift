@@ -11,15 +11,14 @@ struct RawStackLayout: ContainerLayout, ResizableElementLayout {
     var measurementKey: AnyHashable? { Measurement(axis: axis, spacing: spacing) }
     var usesRawChildSizing: Bool { true }
     var hasOrderedDisjointPlacements: Bool { true }
-    var placesAllVisibleChildren: Bool { true }
     var resizesVertically: Bool { axis == .vertical }
 
     func planResize(
         _ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?,
-        panels: [Int: StackChildResize], previous: StackResizeAllocation?,
-    ) -> (size: WidgetSize, placements: [LayoutPlacement], resize: StackResizeAllocation?) {
+        constraints: LayoutResizeConstraints,
+    ) -> ResizableLayoutPlacement {
         StackLayout(axis: axis, spacing: spacing, alignment: alignment ?? .leading)
-            .planResize(proposal, subviews: subviews, alignment: alignment, panels: panels, previous: previous)
+            .planResize(proposal, subviews: subviews, alignment: alignment, constraints: constraints)
     }
 
     func sizeThatFits(_ proposal: LayoutProposal, subviews: [LayoutSubview]) -> WidgetSize {

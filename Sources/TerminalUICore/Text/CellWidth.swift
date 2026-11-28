@@ -6,7 +6,8 @@ public enum CellWidth {
         text.prefix(4096).reduce(0) { min(4096, $0 + max(1, width(of: $1))) }
     }
 
-    package static func truncate(_ text: String, width: Int) -> String {
+    /// Truncates to a cell width, with a trailing ellipsis when text overflows.
+    public static func truncate(_ text: String, width: Int) -> String {
         guard width > 0 else { return "" }
         guard length(of: text) > width else { return text }
         var result = ""

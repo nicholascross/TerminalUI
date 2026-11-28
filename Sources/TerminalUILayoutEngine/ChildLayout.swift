@@ -8,8 +8,9 @@ struct ChildLayout {
         let previous: StackResizeAllocation?
 
         func plan(_ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?)
-            -> (size: WidgetSize, placements: [LayoutPlacement], resize: StackResizeAllocation?) {
-            strategy.planResize(proposal, subviews: subviews, alignment: alignment, panels: panels, previous: previous)
+            -> ResizableLayoutPlacement {
+            strategy.planResize(proposal, subviews: subviews, alignment: alignment,
+                                constraints: LayoutResizeConstraints(panels: panels, previous: previous))
         }
     }
 
@@ -116,8 +117,8 @@ extension LayoutMeasurer {
 
     /// Re-resolve invalidated assignments once so the next paint can reuse them.
     package func hasStableChildAssignments(in node: LayoutNode, size: WidgetSize, theme: Theme) -> Bool {
-        guard let previous = node.contentPlacement else { return false }
-        if node.placement(at: size) != nil { return true }
+        guard let previous = node.damageBaseline ?? node.contentPlacement else { return false }
+        if node.damageBaseline == nil, node.placement(at: size) != nil { return true }
         let current = placeContent(in: node, size: size, theme: theme)
         return previous.hasSameAssignments(as: current)
     }
@@ -127,7 +128,8 @@ extension LayoutMeasurer {
         let layout = node.element.container?.layout ?? .fill
         switch layout {
         case .fill:
-            return ContentPlacement(children: node.children.prefix(1).map { ChildPlacement(node: $0, rect: rect) })
+            return ContentPlacement(children: node.children.prefix(1).map { ChildPlacement(node: $0, rect: rect) },
+                                    unplaced: Array(node.children.dropFirst()))
         case .custom:
             guard let strategy = childLayout(layout, of: node, theme: theme) else { return ContentPlacement() }
             let plan = strategy.place(in: size)

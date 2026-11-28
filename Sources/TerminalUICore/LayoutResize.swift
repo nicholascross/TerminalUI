@@ -19,14 +19,14 @@ package struct LayoutResize: Equatable {
 }
 
 /// A child offers a resizable allocation and supplies the region used to manipulate it.
-package struct LayoutResizeHandle {
+public struct LayoutResizeHandle {
     package let bounds: (WidgetSize) -> MouseRect?
-    package let draw: ((MouseRect, Theme, TextStyle, inout Canvas) -> Void)?
+    package let draw: ((TextStyle, inout SurfaceDrawing) -> Void)?
     package let prefersDescendantTargets: Bool
 
-    package init(bounds: @escaping (WidgetSize) -> MouseRect?,
-                 draw: ((MouseRect, Theme, TextStyle, inout Canvas) -> Void)? = nil,
-                 prefersDescendantTargets: Bool = false) {
+    public init(bounds: @escaping (WidgetSize) -> MouseRect?,
+                draw: ((TextStyle, inout SurfaceDrawing) -> Void)? = nil,
+                prefersDescendantTargets: Bool = false) {
         self.bounds = bounds
         self.draw = draw
         self.prefersDescendantTargets = prefersDescendantTargets

@@ -39,6 +39,34 @@ struct MouseInteractionTests {
         #expect(engine.handleMouseEvent(.init(.release, column: 2, row: 0)).action == nil)
     }
 
+    @Test func `same control address cannot inherit a press after being moved into a replacement slot`() {
+        let engine = UIEngine()
+        let button = Element.button("Open", id: "open", focusable: false)
+        _ = engine.renderGrid(.column([button]), width: 16, height: 3)
+        _ = engine.handleMouseEvent(.init(.press, column: 1, row: 0))
+        _ = engine.renderGrid(.column([.text("Heading"), button]), width: 16, height: 3)
+        #expect(engine.handleMouseEvent(.init(.release, column: 1, row: 1)).action == nil)
+    }
+
+    @Test func `matching release requires the current list item to be the same available item`() {
+        let engine = UIEngine()
+        func render(_ row: ListRow) {
+            _ = engine.renderGrid(.list(id: "list", rows: [row], selection: row.id), width: 16, height: 3)
+        }
+        let press = MouseEvent(.press, column: 1, row: 0)
+        let release = MouseEvent(.release, column: 1, row: 0)
+        let original = ListRow(id: "a", title: "Item", activationID: "open-a")
+        render(original)
+        _ = engine.handleMouseEvent(press)
+        render(.init(id: "b", title: "Item", activationID: "open-b"))
+        #expect(engine.handleMouseEvent(release).action == nil)
+
+        render(original)
+        _ = engine.handleMouseEvent(press)
+        render(.init(id: "a", title: "Item", isEnabled: false, activationID: "open-a"))
+        #expect(engine.handleMouseEvent(release).action == nil)
+    }
+
     @Test func `button that opts out of focus passes focus to its successor and stays clickable`() {
         let engine = UIEngine()
         func root(focusable: Bool) -> Element {

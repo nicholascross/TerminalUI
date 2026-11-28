@@ -25,6 +25,7 @@ def dependencies(name):
     return {dependency['byName'][0] for dependency in by_name[name]['dependencies'] if 'byName' in dependency}
 assert 'TerminalUIEngine' not in dependencies('TerminalUI')
 assert not {'TerminalUI', 'TerminalUIComponentMacros'} & dependencies('TerminalUIEngine')
+assert dependencies('TerminalUIInteraction') == {'TerminalUICore'}
 assert dependencies('TerminalUIBridge') == {'TerminalUI', 'TerminalUIEngine', 'TerminalUICore'}
 assert 'TerminalUICore' in dependencies('TerminalUIChroma')
 assert dependencies('TerminalUIArgumentParser') == {'TerminalUI', 'TerminalUIComponentMacros'}
@@ -49,6 +50,7 @@ let package = Package(name: "ExternalConsumers", dependencies: [
 ], targets: [
     .executableTarget(name: "HighConsumer", dependencies: [.product(name: "TerminalUI", package: "TerminalUI")]),
     .executableTarget(name: "EngineConsumer", dependencies: [.product(name: "TerminalUIEngine", package: "TerminalUI")]),
+    .executableTarget(name: "CompositionConsumer", dependencies: [.product(name: "TerminalUIEngine", package: "TerminalUI")]),
     .executableTarget(name: "EditorConsumer", dependencies: [
         .product(name: "TerminalUIEngine", package: "TerminalUI"),
         .product(name: "TerminalUI", package: "TerminalUI"),
@@ -68,7 +70,7 @@ let package = Package(name: "ExternalConsumers", dependencies: [
 ])
 '''.replace('ROOT', json.dumps(str(root)))
     (package / 'Package.swift').write_text(manifest)
-    for target in ['HighConsumer', 'EngineConsumer', 'BridgeConsumer', 'ArgumentConsumer', 'EditorConsumer']:
+    for target in ['HighConsumer', 'EngineConsumer', 'BridgeConsumer', 'ArgumentConsumer', 'EditorConsumer', 'CompositionConsumer']:
         (package / 'Sources' / target).mkdir(parents=True)
     (package / 'Sources/HighConsumer/Main.swift').write_text((root / 'Tests/Fixtures/PublicAPIConsumer/Consumer.swift').read_text())
     (package / 'Sources/ArgumentConsumer/Main.swift').write_text((root / 'Tests/Fixtures/ArgumentApplicationConsumer/Main.swift').read_text())
@@ -78,6 +80,14 @@ let package = Package(name: "ExternalConsumers", dependencies: [
     for name in ['EditorCoordinates.swift', 'EditorSurface.swift']:
         original = root / 'Sources/TerminalUICore/Widgets' / name
         (editor_target / name).write_text('import TerminalUIEngine\n' + original.read_text())
+    composition_target = package / 'Sources/CompositionConsumer'
+    for fixture in sorted((root / 'Tests/Fixtures/IndependentCompositionConsumer').glob('*.swift')):
+        (composition_target / fixture.name).write_text(fixture.read_text())
+    core = root / 'Sources/TerminalUICore'
+    for name in ['Widgets/Outline.swift', 'Widgets/TabsWidget.swift', 'Widgets/DividerSurface.swift',
+                 'Widgets/ListSurface.swift', 'Widgets/TextSurface.swift', 'Text/TextContent.swift']:
+        original = core / name
+        (composition_target / original.name).write_text('import TerminalUIEngine\n' + original.read_text())
     (package / 'Sources/EngineConsumer/Main.swift').write_text('''import TerminalUIEngine
 struct Widget: TerminalUIEngine.CustomWidget {
     var id: String? { "widget" }
@@ -136,7 +146,7 @@ import TerminalUIChroma
 ''')
     # Reuse the workspace build cache; the consumers themselves have no package access.
     build = ['swift', 'build', '--package-path', str(package), '--scratch-path', str(root / '.build'), '-j', '4']
-    for product in ['HighConsumer', 'EngineConsumer', 'BridgeConsumer', 'ArgumentConsumer', 'EditorConsumer']:
+    for product in ['HighConsumer', 'EngineConsumer', 'BridgeConsumer', 'ArgumentConsumer', 'EditorConsumer', 'CompositionConsumer']:
         run(build + ['--product', product])
     bin_path = Path(run(build + ['--show-bin-path']).strip())
     preview = run([str(bin_path / 'HighConsumer'), '--preview'])
@@ -162,6 +172,36 @@ import TerminalUIChroma
                 editor_results.append(final[2])
         assert editor_results[0] == editor_results[1], editor_results
         print('Independent editor PTY: batched wheel, caret placement, text edit and retained view-call parity passed')
+        with TerminalSession(bin_path / 'CompositionConsumer', columns=64, rows=16) as session:
+            session.wait('Selectable row 0')
+            session.click('Preview')
+            session.wait('Preview page')
+            session.send(b'\x1b[D')
+            session.wait('Selectable row 0')
+            session.click('Second item')
+            session.wait('Opened: b')
+            behind_modal = session.position('Open modal')
+            session.mouse(behind_modal)
+            session.wait('Modal scope')
+            session.mouse(behind_modal, release=True)
+            session.send(b'\x1b')
+            session.wait('Modal scope', absent=True)
+            session.wait('Opened: b')
+            assert 'Opened: invalid' not in '\n'.join(session.screen())
+            session.wheel('Selectable row 0')
+            start = session.position('Selectable row 3')
+            end = (start[0] + 3, start[1])
+            session.mouse(start)
+            session.mouse(end, code=32)
+            session.mouse(end, release=True)
+            assert b'\x1b]52;c;U2VsZQ==' in session.history
+            edge = session.screen()[0].index('┐')
+            session.mouse((edge, 1))
+            session.mouse((edge + 4, 1), code=32)
+            session.mouse((edge + 4, 1), release=True)
+            session.wait('Width: 36')
+            session.stop(mouse_mode=1002)
+        print('Independent composition PTY: tabs, matched release, modal invalidation, source copy, and live resize passed')
     assert 'typed-external-preview' in run([str(bin_path / 'ArgumentConsumer'), '--message', 'typed-external-preview', '--preview'])
     for args, exit_code in [(['--message', 'do-not-build', '--help'], 0),
                             (['--message', 'do-not-build', '--unknown'], 64), (['--message'], 64)]:
@@ -227,15 +267,17 @@ import TerminalUIChroma
     executable = implementations / 'probe'
     run(compile_components + ['-package-name', 'terminalui', *sources, str(fixture), *objects, '-o', str(executable)])
     run([str(executable)])
-    print(f'Package extension boundary: {len(sources)} relocated source files compiled and executed with frame, input and work-count parity')
+    print(f'Package extension boundary: {len(paths)} relocated source files compiled and executed with frame, input and work-count parity')
 
     denied = implementations / 'Denied.swift'
     for module, symbol, type_name in [
-        ('TerminalUICore', 'ElementSurface', '(any ElementSurface)'),
+        ('TerminalUICore', 'SurfaceImplementation', 'SurfaceImplementation'),
         ('TerminalUICore', 'SurfaceState', 'SurfaceState'),
-        ('TerminalUICore', 'SurfaceLayoutMemo', 'SurfaceLayoutMemo'),
+        ('TerminalUICore', 'SurfaceInputGeometry', 'SurfaceInputGeometry'),
         ('TerminalUICore', 'ElementPaintContext', 'ElementPaintContext'),
-        ('TerminalUICore', 'TextSourceMap', 'TextSourceMap'),
+        ('TerminalUICore', 'StackResizeAllocation', 'StackResizeAllocation'),
+        ('TerminalUICore', 'SelectableCell', 'SelectableCell'),
+        ('TerminalUIRendering', 'FramePointerScene', 'FramePointerScene'),
         ('TerminalUILayoutEngine', 'LayoutNode', 'LayoutNode'),
     ]:
         denied.write_text(f'import {module}\nlet implementation: {type_name}? = nil\n')

@@ -38,13 +38,10 @@ package struct LayoutMeasurer {
             let context = SurfaceMeasureContext(width: available, theme: theme, enabled: element.isEnabled, resources: resources,
                                                 tracksTextSource: resources.tracksSelectableText && element.isTextSelectable,
                                                 state: surface.stateKey.map(surfaceState) ?? SurfaceState())
-            let size = UIEvaluationPhase.perform("measurement") { surface.content.measure(context, memo: &node.surfaceMemo) }
+            let size = UIEvaluationPhase.perform("measurement") { surface.content.measure(context) }
             measured = (size.width, size.height)
         case .component: preconditionFailure("Resolve components with ComponentApplication before rendering")
         case .boundary: measured = measureContent(.fill, in: node, width: available, theme: theme)
-        case let .custom(widget):
-            let size = UIEvaluationPhase.perform("measurement") { widget.measure(context: WidgetMeasureContext(width: available, theme: theme)) }
-            measured = (size.width, size.height)
         case let .container(container):
             let gutter = container.viewport?.gutterWidth(for: available) ?? 0
             let content = measureContent(container.layout, in: node, width: available - gutter, theme: theme)

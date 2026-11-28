@@ -49,7 +49,6 @@ struct FramePainter {
         let intersectsViewport = content.row < canvas.visibleRows.upperBound && content.row + content.height > canvas.visibleRows.lowerBound
         guard intersectsViewport || environment.capturedPath?.contains(ObjectIdentifier(node)) == true
                 || placement.containsTarget(node) else {
-            placement.resolveParticipation(in: node, size: content.size)
             return
         }
         let context = ElementPaintContext(element: element, theme: theme, inherited: inherited, active: active,
@@ -75,12 +74,11 @@ struct FramePainter {
         targeted: Bool, canvas: inout Canvas,
     ) {
         let decoration = container.decoration
-        let drawing = decoration.map { _ in
-            ElementContainer.DecorationContext(drawing: context,
-                                               containsFocus: tree.containsFocus(node.element, id: environment.focusedID),
-                                               repaintingDescendant: children.repaintPath != nil)
+        let containsFocus = decoration != nil && tree.containsFocus(
+            node.navigationProjection(of: node.element) ?? node.element, id: environment.focusedID)
+        if let background = decoration?.background, children.repaintPath == nil {
+            SurfaceDrawing.draw(in: &canvas, context: context, containsFocus: containsFocus, background)
         }
-        if let decoration, let drawing { decoration.draw(drawing, &canvas) }
         if let viewport = container.viewport {
             paintViewport(viewport, layout: container.layout, node: node, context: context, scope: children,
                           canvas: &canvas)
@@ -88,7 +86,9 @@ struct FramePainter {
             paintContent(container.layout, node: node, context: context, children: children,
                          targeted: targeted, canvas: &canvas)
         }
-        if let drawing { decoration?.finish?(drawing, &canvas) }
+        if let foreground = decoration?.foreground {
+            SurfaceDrawing.draw(in: &canvas, context: context, containsFocus: containsFocus, foreground)
+        }
     }
 
     private func paintContent(
@@ -143,13 +143,16 @@ struct FramePainter {
                   let target = child.resizableChild, let handle = target.element.layoutResizeHandle,
                   let geometry = target.mouse, geometry.enabled, let clip = child.mouse?.clip,
                   let local = handle.bounds(geometry.bounds.size) else { return nil }
-            let bounds = local.translated(column: geometry.bounds.column, row: geometry.bounds.row)
+            let localBounds = MouseRect(column: 0, row: 0, width: geometry.bounds.width, height: geometry.bounds.height)
+            let region = local.intersecting(localBounds)
+            guard region.width > 0, region.height > 0 else { return nil }
+            let bounds = region.translated(column: geometry.bounds.column, row: geometry.bounds.row)
             let hit = bounds.intersecting(geometry.clip).intersecting(clip)
             guard hit.width > 0, hit.height > 0 else { return nil }
             if let draw = handle.draw {
                 let rect = hit.translated(column: -scope.columnOffset, row: -scope.rowOffset)
                 let style = target.element.styleOverride.applying(to: context.resolved(.accent))
-                draw(rect, context.theme, style, &canvas)
+                SurfaceDrawing.draw(in: &canvas, context: context.placingContent(in: rect)) { draw(style, &$0) }
             }
             return PlacedResizeHandle(index: index, target: target, bounds: hit)
         }

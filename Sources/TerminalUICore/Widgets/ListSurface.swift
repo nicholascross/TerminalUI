@@ -1,5 +1,5 @@
 /// Lists measure wrapped titles and allocate visible items in an index-based viewport.
-struct ListSurface: ElementSurface {
+struct ListSurface: RetainedSurface {
     let rows: [ListRow]
     let selection: String?
     let checkedIDs: Set<String>?
@@ -8,6 +8,8 @@ struct ListSurface: ElementSurface {
     let rowSpacing: Int
 
     fileprivate var prefixWidth: Int { checkedIDs == nil ? 2 : 6 }
+
+    private static func title(_ row: ListRow) -> String { row.isEnabled ? row.title : "[disabled] " + row.title }
 
     private struct Measurement: Hashable {
         let rows: [ListRow]
@@ -19,7 +21,7 @@ struct ListSurface: ElementSurface {
         static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.axis == rhs.axis && lhs.lineLimit == rhs.lineLimit && lhs.rowSpacing == rhs.rowSpacing
                 && lhs.prefixWidth == rhs.prefixWidth && lhs.rows.count == rhs.rows.count
-                && zip(lhs.rows, rhs.rows).allSatisfy { $0.displayTitle == $1.displayTitle }
+                && zip(lhs.rows, rhs.rows).allSatisfy { ListSurface.title($0) == ListSurface.title($1) }
         }
 
         func hash(into hasher: inout Hasher) {
@@ -31,7 +33,7 @@ struct ListSurface: ElementSurface {
         }
     }
 
-    private struct State {
+    struct State {
         var cursor: String?
         var verticalPageSize: Int?
         var horizontalPageSize: Int?
@@ -45,82 +47,74 @@ struct ListSurface: ElementSurface {
         vertical && axis == .horizontal ? .content : .flexible()
     }
 
-    func place(in context: SurfacePlacementContext, state: inout SurfaceState, memo: inout SurfaceLayoutMemo) -> any ResolvedSurface {
-        var saved = state[State.self] ?? State()
-        let cursor = checkedIDs == nil ? selection : saved.cursor
-        let placed = place(cursorID: cursor, size: context.size, offset: state.viewport.offset,
-                           revealsCursor: context.revealsContent, cache: context.resources.textLayouts)
+    func makeState() -> State { State() }
+
+    func place(in context: SurfaceAllocation, state: inout State) -> ListPlacement {
+        let cursor = checkedIDs == nil ? selection : state.cursor
+        let placed = place(cursorID: cursor, size: context.size, offset: context.viewportOffset,
+                           revealsCursor: context.revealsContent, resources: context.resources)
         if axis == .horizontal {
-            saved.horizontalPageSize = placed.scroll.pageSize
+            state.horizontalPageSize = placed.scroll.pageSize
         } else {
-            saved.verticalPageSize = placed.scroll.pageSize
+            state.verticalPageSize = placed.scroll.pageSize
         }
-        state[State.self] = saved
         return placed
     }
 
-    func respond(
-        to event: TerminalEvent, hit: SurfaceHit?, context: SurfaceEventContext, state: inout SurfaceState,
-    ) -> UIEventResult? {
+    func respond(to event: TerminalEvent, context: SurfaceInput<[ListPlacement.Item]>, state: inout State) -> UIEventResult? {
         switch event {
         case let .key(key):
-            return respond(to: key, id: context.id, submitID: context.submitID, context: context, state: &state)
+            return respond(to: key, context: context, state: &state)
         case let .mouse(mouse) where mouse.kind == .press:
-            guard let hit else { return .rebuild(action: nil) }
+            guard let hit = context.hit else { return .rebuild(action: nil) }
             if checkedIDs != nil {
                 guard let row = rows.first(where: { $0.id == hit.id }) else { return .rebuild(action: nil) }
-                var saved = state[State.self] ?? State()
-                saved.cursor = row.id
-                state[State.self] = saved
+                state.cursor = row.id
                 return .rebuild(action: row.isEnabled ? .selectionChanged(context.id, row.id) : nil)
             }
             return .rebuild(action: .selectionChanged(context.id, hit.id))
         case let .mouse(mouse) where mouse.kind == .release:
-            guard let hit, let row = rows.first(where: { $0.id == hit.id }), row.isEnabled, let action = row.activationID else { return nil }
-            return .rebuild(action: .activated(context.actionID(for: action)))
+            guard let hit = context.hit, let row = rows.first(where: { $0.id == hit.id }),
+                  row.isEnabled, let action = row.activationID else { return nil }
+            return .rebuild(action: context.activation(action))
         default: return nil
         }
     }
 
-    private func respond(
-        to key: KeyEvent, id: String, submitID: String?, context: SurfaceEventContext, state: inout SurfaceState,
-    ) -> UIEventResult? {
+    private func respond(to key: KeyEvent, context: SurfaceInput<[ListPlacement.Item]>, state: inout State) -> UIEventResult? {
         guard !rows.isEmpty else { return nil }
         let multiSelect = checkedIDs != nil
-        var saved = state[State.self] ?? State()
-        let selected = multiSelect ? saved.cursor : selection
+        let selected = multiSelect ? state.cursor : selection
         let index = selected.flatMap { selected in rows.firstIndex { $0.id == selected } } ?? 0
         let row = rows[index]
         if key == .character(" "), multiSelect {
-            return row.isEnabled ? .rebuild(action: .selectionChanged(id, row.id)) : .repaint
+            return row.isEnabled ? .rebuild(action: .selectionChanged(context.id, row.id)) : .repaint
         }
-        if key == .enter, let action = row.activationID.map(context.actionID(for:)) ?? submitID {
-            return .rebuild(action: row.isEnabled ? .activated(action) : nil)
+        if key == .enter, let action = row.activationID.map(context.activation(_:)) ?? context.submitAction {
+            return .rebuild(action: row.isEnabled ? action : nil)
         }
         let horizontal = axis == .horizontal
-        let height = max(1, saved.verticalPageSize ?? 1)
-        let step = horizontal ? max(1, saved.horizontalPageSize ?? 1) : height
+        let height = max(1, state.verticalPageSize ?? 1)
+        let step = horizontal ? max(1, state.horizontalPageSize ?? 1) : height
         guard let next = key.navigationIndex(from: index, count: rows.count, pageSize: step, horizontal: horizontal) else { return nil }
         if multiSelect {
-            saved.cursor = rows[next].id
-            state[State.self] = saved
+            state.cursor = rows[next].id
             return .repaint
         }
-        let offset = state.viewport.offset
-        if next < offset { state.viewport.requestedOffset = next }
-        if next >= offset + height { state.viewport.requestedOffset = next - height + 1 }
-        return .rebuild(action: .selectionChanged(id, rows[next].id))
+        let offset = context.viewportOffset
+        if next < offset { context.scroll(to: next) }
+        if next >= offset + height { context.scroll(to: next - height + 1) }
+        return .rebuild(action: .selectionChanged(context.id, rows[next].id))
     }
 
-    func measure(_ context: SurfaceMeasureContext, memo: inout SurfaceLayoutMemo) -> WidgetSize {
+    func measure(_ context: SurfaceMeasurement, state: State) -> WidgetSize {
         let width = context.width
-        let cache = context.resources.textLayouts
         let prefix = prefixWidth
         var widest = min(width, prefix), tallest = 1
         var totalWidth = 0, totalHeight = 0
         for row in rows {
-            let itemWidth = min(width, CellWidth.length(of: row.displayTitle) + prefix)
-            let height = min(lineLimit, lines(for: row, width: width - prefix, cache: cache).count)
+            let itemWidth = min(width, CellWidth.length(of: Self.title(row)) + prefix)
+            let height = min(lineLimit, lines(for: row, width: width - prefix, resources: context.resources).count)
             widest = max(widest, itemWidth)
             tallest = max(tallest, height)
             totalWidth = min(width, totalWidth + itemWidth)
@@ -134,13 +128,13 @@ struct ListSurface: ElementSurface {
     }
 
     private func place(
-        cursorID: String?, size: WidgetSize, offset requested: Int, revealsCursor: Bool, cache: TextLayoutCache,
+        cursorID: String?, size: WidgetSize, offset requested: Int, revealsCursor: Bool, resources: SurfaceResources,
     ) -> ListPlacement {
         let horizontal = axis == .horizontal
         let prefix = prefixWidth, spacing = rowSpacing
-        let widths = horizontal ? rows.map { min(size.width, CellWidth.length(of: $0.displayTitle) + prefix) } : []
+        let widths = horizontal ? rows.map { min(size.width, CellWidth.length(of: Self.title($0)) + prefix) } : []
         let lines = rows.enumerated().map { index, row in
-            self.lines(for: row, width: (horizontal ? widths[index] : size.width) - prefix, cache: cache)
+            self.lines(for: row, width: (horizontal ? widths[index] : size.width) - prefix, resources: resources)
         }
         let lineLimit = min(self.lineLimit, size.height)
         let heights = lines.map { min(lineLimit, $0.count) }
@@ -154,7 +148,7 @@ struct ListSurface: ElementSurface {
             offset = max(firstVisible, min(offset, cursor))
         }
         var position = 0
-        var placed: [SurfaceHitRegion] = []
+        var placed: [ListPlacement.Item] = []
         var visibleLines: [[String]] = []
         for index in offset ..< rows.count {
             guard position < capacity, !horizontal || position + widths[index] <= capacity else { break }
@@ -162,7 +156,8 @@ struct ListSurface: ElementSurface {
             let column = horizontal ? position : 0
             let bounds = MouseRect(column: column, row: top, width: horizontal ? widths[index] : size.width,
                                    height: min(heights[index], size.height - top))
-            placed.append(SurfaceHitRegion(id: rows[index].id, bounds: bounds))
+            let row = rows[index]
+            placed.append(ListPlacement.Item(id: row.id, bounds: bounds, matchesRelease: checkedIDs == nil && row.isEnabled))
             visibleLines.append(lines[index])
             position += sizes[index] + spacing
         }
@@ -170,8 +165,8 @@ struct ListSurface: ElementSurface {
         return ListPlacement(list: self, scroll: scroll, rowBounds: placed, lines: visibleLines, cursor: cursor)
     }
 
-    private func lines(for row: ListRow, width: Int, cache: TextLayoutCache) -> [String] {
-        cache.layout(row.displayTitle, width: max(1, width)).lines
+    private func lines(for row: ListRow, width: Int, resources: SurfaceResources) -> [String] {
+        resources.wrap(Self.title(row), width: max(1, width)).lines
     }
 
     private func startIndex(endingAt end: Int, sizes: [Int], spacing: Int, capacity: Int) -> Int {
@@ -186,32 +181,36 @@ struct ListSurface: ElementSurface {
     }
 }
 
-private struct ListPlacement: ResolvedSurface {
+struct ListPlacement: RetainedSurfacePlacement {
+    struct Item {
+        let id: String
+        let bounds: MouseRect
+        let matchesRelease: Bool
+    }
+
     let list: ListSurface
     let scroll: ResolvedViewport
-    let rowBounds: [SurfaceHitRegion]
+    let rowBounds: [ListPlacement.Item]
     let lines: [[String]]
     let cursor: Int?
 
     var viewport: ResolvedViewport? { scroll }
 
-    var input: (any SurfaceInputGeometry)? { SurfaceHitRegions(rowBounds, matchesRelease: list.checkedIDs == nil) }
+    var input: [Item]? { rowBounds }
 
-    func draw(in canvas: inout Canvas, context: ElementPaintContext) {
-        let element = context.element
+    static func hit(at mouse: MouseEvent, input: [Item], context: SurfaceTargetContext) -> SurfaceHit? {
+        input.first(where: { $0.bounds.contains(mouse) }).map { SurfaceHit(id: $0.id, matchesRelease: $0.matchesRelease) }
+    }
+
+    func draw(in drawing: inout SurfaceDrawing) {
         let rows = list.rows
-        let contentWidth = context.contentWidth
-        let contentHeight = context.contentHeight
         let checkedIDs = list.checkedIDs
         let prefixWidth = list.prefixWidth
         let offset = self.scroll.offset
-        let focused = context.focusedID == element.controlID
-        if checkedIDs != nil {
-            canvas.fill(x: context.originX, y: context.originY, width: contentWidth, height: contentHeight,
-                        style: context.resolved(.normal))
-        }
+        let focused = drawing.focused
+        if checkedIDs != nil { drawing.fill(style: drawing.resolved(.normal)) }
         if rows.isEmpty, focused {
-            context.write("> (empty)", row: 0, style: context.theme.focused, canvas: &canvas)
+            drawing.write("> (empty)", row: 0, style: drawing.theme.focused)
         }
         for (visibleIndex, placed) in rowBounds.enumerated() {
             let index = offset + visibleIndex
@@ -223,14 +222,14 @@ private struct ListPlacement: ResolvedSurface {
             let rowRole: TextRole? = !row.isEnabled ? .disabled : (isSelected || isFocusRow ? .selection : nil)
             let bounds = placed.bounds
             let lines = self.lines[visibleIndex]
-            let style = context.resolved(element.textRole, state: rowRole)
+            let style = drawing.resolved(drawing.role, state: rowRole)
             for (lineIndex, line) in lines.prefix(bounds.height).enumerated() {
                 let text = lineIndex == bounds.height - 1 && lines.count > bounds.height
                     ? CellWidth.truncate(lines.dropFirst(lineIndex).joined(separator: " "), width: max(1, bounds.width - prefixWidth)) : line
                 let prefix = lineIndex == 0 ? "\(marker) \(checkbox)" : String(repeating: " ", count: prefixWidth)
                 let label = prefix + text
                 let padding = String(repeating: " ", count: max(0, bounds.width - CellWidth.length(of: label)))
-                context.write(label + padding, row: bounds.row + lineIndex, column: bounds.column, style: style, canvas: &canvas)
+                drawing.write(label + padding, row: bounds.row + lineIndex, column: bounds.column, style: style)
             }
         }
     }

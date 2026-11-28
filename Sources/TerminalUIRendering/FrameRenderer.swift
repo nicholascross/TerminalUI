@@ -14,8 +14,8 @@ final class FrameRenderer {
         case full, target(RepaintTarget), targets([RepaintTarget]), selection
     }
 
-    private let states: WidgetStateStore
-    private let tree: ElementTree
+    let states: WidgetStateStore
+    let tree: ElementTree
     private let measurement: LayoutMeasurer
     private let pointerMotionEnabled: Bool
     private let backdropFaintEnabled: Bool
@@ -30,20 +30,42 @@ final class FrameRenderer {
     private var resolvedNavigation: Element?
     private var resolvedNavigationRevision: Int?
     private var checkedNavigationRevision = 0
-    private(set) var geometry: InputGeometry?
+    private var participationSize: WidgetSize?
+    private(set) var geometry: FramePointerScene?
+    weak var capturedSurface: FrameSurfaceCapture?
+    var textSelection: SelectableCell?
+    var sceneRoot: LayoutNode? { layoutRoot }
     var textLayoutCount: Int {
         states.resources.textLayouts.layoutCount
     }
 
     func navigationRoot(for declaration: Element) -> Element {
-        navigationProjection(of: declaration) ?? declaration
+        if let size = participationSize {
+            let rect = MouseRect(column: 0, row: 0, width: size.width, height: size.height).inset(by: declaration.insets)
+            if rect.width == 0 || rect.height == 0 {
+                var hidden = declaration
+                hidden.isVisible = false
+                return hidden
+            }
+        }
+        return navigationProjection(of: declaration) ?? declaration
+    }
+
+    func prepareParticipation(size: WidgetSize, theme: Theme) -> Element? {
+        guard participationSize != size, let root = layoutRoot else { return nil }
+        UIEvaluationPhase.perform("placement") {
+            FramePlacement(root: root, states: states, targetID: nil, measurement: measurement, theme: theme)
+                .resolveParticipation(size: size)
+        }
+        participationSize = size
+        return navigationRoot(for: root.element)
     }
 
     func changedNavigationAfterPlacement() -> Element? {
         let revision = statistics.placementOmissionRevision
         guard revision != checkedNavigationRevision, let geometry else { return nil }
         checkedNavigationRevision = revision
-        return geometry.navigationProjection ?? geometry.root?.element
+        return geometry.navigation
     }
 
     private func navigationProjection(of declaration: Element) -> Element? {
@@ -79,17 +101,18 @@ final class FrameRenderer {
     }
 
     private func discardInputGeometry() {
-        geometry?.invalidate()
         geometry = nil
         if case .selection = pendingRepaint { pendingRepaint = .full }
     }
 
     func invalidateMeasurements() {
+        participationSize = nil
         layoutRoot?.invalidateMeasurements()
         invalidate()
     }
 
     func invalidateLayout(at node: LayoutNode? = nil) {
+        participationSize = nil
         guard let node, layoutRoot?.invalidateLayout(at: node) == true else {
             layoutRoot?.invalidateLayout()
             invalidate()
@@ -98,14 +121,15 @@ final class FrameRenderer {
         repaintAfterLayoutChange(at: node)
     }
 
-    func applyResize(_ allocation: StackResizeAllocation?, to node: LayoutNode, commit: ResizeCommit?) -> Bool {
+    func applyResize(_ allocation: StackResizeAllocation?, to node: LayoutNode, preferred: (WidgetStateKey, Int)? = nil) -> Bool {
         guard layoutRoot?.applyResize(allocation, to: node) == true else { return false }
-        if let commit { states.rememberLayoutSize(commit.size, for: commit.key) }
+        if let (key, size) = preferred { states.rememberLayoutSize(size, for: key) }
         repaintAfterLayoutChange(at: node)
         return true
     }
 
     private func repaintAfterLayoutChange(at node: LayoutNode) {
+        participationSize = nil
         hasLayoutDamage = true
         repaint(.node(node))
     }
@@ -156,6 +180,7 @@ final class FrameRenderer {
 
     @discardableResult
     func updateTree(_ element: Element) -> LayoutNode {
+        participationSize = nil
         invalidate()
         resolvedNavigationRevision = nil
         resolvedNavigation = nil
@@ -199,20 +224,23 @@ final class FrameRenderer {
                 }
             }
         }
-        geometry = InputGeometry(root: root, navigationProjection: resolvedNavigationProjection(in: root))
+        geometry = FramePointerScene(root: root, navigation: resolvedNavigationProjection(in: root) ?? root.element, renderer: self)
         return true
     }
 
     /// Paints without reconciling elements or invalidating measurements.
     func renderGrid(
-        width: Int, height: Int, environment: RenderEnvironment, selection: (InputGeometry?) -> SelectableCell? = { _ in nil },
+        width: Int, height: Int, environment: RenderEnvironment, onResolved: () -> Void = {},
     ) -> CellGrid {
         statistics.metrics.frames += 1
+        var environment = environment
+        environment.capturedPath = capturedSurface?.retainedPath
         let theme = environment.theme
         let previous = retainedCanvas.flatMap { $0.width == width && $0.height == height ? $0 : nil }
         if case .selection = pendingRepaint, let previous, geometry != nil {
             pendingRepaint = .full
-            return frame(from: previous, selection: selection(geometry), theme: theme)
+            onResolved()
+            return frame(from: previous, selection: textSelection, theme: theme)
         }
         // Move the retained canvas into composition. Published grids still share
         // storage safely, and the renderer itself no longer forces a copy.
@@ -254,10 +282,11 @@ final class FrameRenderer {
         hasLayoutDamage = false
         retainedCanvas = canvas
         if width > 0, height > 0, let layoutRoot {
-            geometry = InputGeometry(root: layoutRoot, navigationProjection: resolvedNavigationProjection(in: layoutRoot),
-                                     selectableCells: canvas.selectableCells)
+            geometry = FramePointerScene(root: layoutRoot, navigation: resolvedNavigationProjection(in: layoutRoot) ?? layoutRoot.element,
+                                         cells: canvas.selectableCells, renderer: self)
         }
-        return frame(from: canvas, selection: selection(geometry), theme: theme)
+        onResolved()
+        return frame(from: canvas, selection: textSelection, theme: theme)
     }
 
     private func pathsForPendingRepaint(in root: LayoutNode, theme: Theme) -> [[LayoutNode]]? {

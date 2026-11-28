@@ -4,7 +4,7 @@ import TerminalUICore
 package final class FocusManager {
     package private(set) var focusedID: String?
     private var previousFocus: String?
-    private var modalActive = false
+    private var activeModalID: String?
     private var previousOrder: [String] = []
     private var pendingGroupFocus: (delegateID: String, original: String?)?
     let tree: ElementTree
@@ -24,7 +24,7 @@ package final class FocusManager {
     package func reset() {
         focusedID = nil
         previousFocus = nil
-        modalActive = false
+        activeModalID = nil
         previousOrder = []
         pendingGroupFocus = nil
     }
@@ -40,8 +40,11 @@ package final class FocusManager {
     package func validatePlacement(_ root: Element) -> Bool {
         let modal = tree.modal(root)
         let controls = tree.focusables(modal ?? root)
-        guard (modal != nil) != modalActive || (focusedID != nil && !controls.contains(where: { $0.0 == focusedID }))
-            || (focusedID == nil && !controls.isEmpty) else { return false }
+        guard modal?.modalID != activeModalID || (focusedID != nil && !controls.contains(where: { $0.0 == focusedID }))
+            || (focusedID == nil && !controls.isEmpty) else {
+            previousOrder = controls.map(\.0)
+            return false
+        }
         let pending = pendingGroupFocus
         pendingGroupFocus = nil
         defer { pendingGroupFocus = pending }
@@ -54,15 +57,16 @@ package final class FocusManager {
         let groupFocus = pendingGroupFocus
         pendingGroupFocus = nil
         let activeModal = tree.modal(root)
-        let enteringModal = activeModal != nil && !modalActive
+        let enteringModal = activeModal != nil && activeModalID == nil
+        let switchedModal = activeModal != nil && activeModal?.modalID != activeModalID
         if enteringModal { previousFocus = focusedID }
-        if activeModal == nil, modalActive { focusedID = previousFocus; previousFocus = nil }
-        modalActive = activeModal != nil
+        if activeModal == nil, activeModalID != nil { focusedID = previousFocus; previousFocus = nil }
+        activeModalID = activeModal?.modalID
         let active = activeModal ?? root
         let controls = tree.focusables(active)
         let order = controls.map(\.0)
         let startingScope = !order.contains(where: { $0 == focusedID }) && !previousOrder.contains(where: { order.contains($0) })
-        if (startingScope || enteringModal), let preferred = controls.first(where: { $0.1.prefersInitialFocus }) {
+        if (startingScope || switchedModal), let preferred = controls.first(where: { $0.1.prefersInitialFocus }) {
             focusedID = preferred.0
         }
         if let groupFocus, groupFocus.original.map({ $0 == focusedID && !order.contains($0) }) ?? true,

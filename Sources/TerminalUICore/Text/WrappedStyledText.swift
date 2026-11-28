@@ -1,15 +1,15 @@
 /// Wrapped runs refer back to spans so roles, overrides and themes stay draw-time inputs.
-package struct WrappedStyledText {
-    package struct Run {
-        package let text: String
-        package let spanIndex: Int
-        package let column: Int
-        package let sourceMap: TextSourceMap?
+public struct WrappedStyledText {
+    public struct Run {
+        public let text: String
+        public let spanIndex: Int
+        public let column: Int
+        public let sourceMap: TextSourceMap?
     }
 
-    package struct Line {
-        package let runs: [Run]
-        package let width: Int
+    public struct Line {
+        public let runs: [Run]
+        public let width: Int
     }
 
     private struct Glyph {
@@ -20,8 +20,8 @@ package struct WrappedStyledText {
         let width: Int
     }
 
-    package let lines: [Line]
-    package let width: Int
+    public let lines: [Line]
+    public let width: Int
 
     package init(_ texts: [String], width: Int?, tracksSource: Bool = false) {
         lines = Self.wrap(texts, width: width, tracksSource: tracksSource)

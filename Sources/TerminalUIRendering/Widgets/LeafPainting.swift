@@ -10,8 +10,6 @@ extension FramePainter {
             let placed = placement.surface(surface, of: node, size: context.content.size)
             node.publishSurfaceInput(placed.input)
             placed.draw(in: &canvas, context: context)
-        case let .custom(widget):
-            context.draw(widget, in: &canvas)
         case .component, .boundary, .container:
             preconditionFailure("Expected a leaf that draws without local placement")
         }

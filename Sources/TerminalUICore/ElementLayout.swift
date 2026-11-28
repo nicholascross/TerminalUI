@@ -47,7 +47,7 @@ public struct LayoutSubview {
     public func sizeThatFits(_ proposal: LayoutProposal) -> WidgetSize { measure(proposal) }
 
     /// Measure with the raw element sizing rules used by width-based parents.
-    package func sizeThatFits(width: Int) -> WidgetSize { measureAtWidth?(width) ?? measure(LayoutProposal(width: width)) }
+    public func sizeThatFits(width: Int) -> WidgetSize { measureAtWidth?(width) ?? measure(LayoutProposal(width: width)) }
 }
 
 /// Placement of a visible child by index, relative to the container's content origin.
@@ -89,8 +89,6 @@ package protocol ContainerLayout: ElementLayout {
     var usesRawChildSizing: Bool { get }
     /// Ordered, disjoint placements need no extra paint-order walk or overlap check.
     var hasOrderedDisjointPlacements: Bool { get }
-    /// Every visible slot is assigned a rectangle, possibly of zero size.
-    var placesAllVisibleChildren: Bool { get }
     var measurementKey: AnyHashable? { get }
     func sizeThatFits(width: Int, subviews: [LayoutSubview]) -> WidgetSize
     func sizing(subviews: [LayoutSubview], insets: Insets) -> (width: LayoutPreference, height: LayoutPreference)
@@ -100,7 +98,6 @@ package extension ContainerLayout {
     var preservesChildSlots: Bool { false }
     var usesRawChildSizing: Bool { false }
     var hasOrderedDisjointPlacements: Bool { false }
-    var placesAllVisibleChildren: Bool { false }
     var measurementKey: AnyHashable? { nil }
     func sizeThatFits(width: Int, subviews: [LayoutSubview]) -> WidgetSize {
         sizeThatFits(LayoutProposal(width: width), subviews: subviews)
@@ -110,11 +107,74 @@ package extension ContainerLayout {
     }
 }
 
-/// A layout can opt into the engine's resize capture by returning a shared plan and allocation.
-package protocol ResizableElementLayout: ElementLayout {
+/// A one-axis layout can negotiate a child's live resize against its other assignments.
+public protocol ResizableElementLayout: ElementLayout {
     var resizesVertically: Bool { get }
     func planResize(
         _ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?,
-        panels: [Int: StackChildResize], previous: StackResizeAllocation?,
-    ) -> (size: WidgetSize, placements: [LayoutPlacement], resize: StackResizeAllocation?)
+        constraints: LayoutResizeConstraints,
+    ) -> ResizableLayoutPlacement
+}
+
+/// Resize relationships supplied to the layout for one assignment pass.
+public struct LayoutResizeConstraints {
+    /// Bounds and a preference expressed in the allocating layout's main-axis cells.
+    public struct Request {
+        public let edge: PanelResizeEdge
+        public let limits: ClosedRange<Int>
+        public let preferredSize: Int?
+    }
+
+    /// Sizes for the current assignment. The engine keeps the related gesture constraints.
+    public struct Allocation {
+        fileprivate let solution: StackResizeAllocation
+        public var sizes: [Int] { solution.sizes }
+    }
+
+    private let panels: [Int: StackChildResize]
+    private let previous: StackResizeAllocation?
+
+    package init(panels: [Int: StackChildResize], previous: StackResizeAllocation?) {
+        self.panels = panels
+        self.previous = previous
+    }
+
+    public var requests: [Int: Request] {
+        panels.mapValues { Request(edge: $0.edge, limits: $0.limits, preferredSize: $0.preferred) }
+    }
+
+    /// Applies preferences or a compatible live resize to a feasible baseline.
+    /// Supply the budget after spacing, with sizes and policies in subview order.
+    public func resolve(budget: Int, baseline: [Int], policies: [LayoutPreference]) -> Allocation? {
+        guard !panels.isEmpty, (0 ... 4096).contains(budget), baseline.count == policies.count,
+              panels.keys.allSatisfy(baseline.indices.contains) else { return nil }
+        var remaining = budget
+        for index in baseline.indices {
+            let policy = policies[index]
+            let size = baseline[index]
+            guard size >= policy.minimumCells, size <= policy.maximumCells, size <= remaining,
+                  panels[index]?.limits.contains(size) != false else { return nil }
+            remaining -= size
+        }
+        var allocation = StackResizeAllocation(budget: budget, baseline: baseline, policies: policies, panels: panels)
+        if let previous, previous.contract == allocation.contract {
+            allocation = previous
+        } else {
+            allocation.applyPreferences()
+        }
+        return Allocation(solution: allocation)
+    }
+}
+
+/// Child assignments and the feasible resize relationship resolved with those assignments.
+public struct ResizableLayoutPlacement {
+    public let size: WidgetSize
+    public let placements: [LayoutPlacement]
+    package let resize: StackResizeAllocation?
+
+    public init(size: WidgetSize, placements: [LayoutPlacement], allocation: LayoutResizeConstraints.Allocation? = nil) {
+        self.size = size
+        self.placements = placements
+        resize = allocation?.solution
+    }
 }

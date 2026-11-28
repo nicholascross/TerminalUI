@@ -193,8 +193,8 @@ private struct ResizableRow: ResizableElementLayout {
 
     func planResize(
         _ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?,
-        panels: [Int: StackChildResize], previous: StackResizeAllocation?,
-    ) -> (size: WidgetSize, placements: [LayoutPlacement], resize: StackResizeAllocation?) {
-        stack.planResize(proposal, subviews: subviews, alignment: alignment, panels: panels, previous: previous)
+        constraints: LayoutResizeConstraints,
+    ) -> ResizableLayoutPlacement {
+        stack.planResize(proposal, subviews: subviews, alignment: alignment, constraints: constraints)
     }
 }

@@ -13,7 +13,7 @@ struct RendererCompositionTests {
         let focus = FocusManager(tree: tree)
         let measurement = LayoutMeasurer(resources: states.resources)
         let renderer = FrameRenderer(states: states, tree: tree, measurement: measurement)
-        let pointer = PointerRouter(states: states, focus: focus, tree: tree)
+        let pointer = PointerRouter(states: states, focus: focus)
         let root = Element.button("Open", id: "open")
         focus.synchronize(root)
         pointer.resize(to: WidgetSize(width: 12, height: 1))
@@ -21,14 +21,14 @@ struct RendererCompositionTests {
         renderer.updateTree(root)
         _ = renderer.renderGrid(width: 12, height: 1, environment: environment)
         let previous = try #require(renderer.geometry)
-        #expect(pointer.handle(.init(.press, column: 2, row: 0), geometry: previous, theme: Theme()).event == .rebuild(action: nil))
+        #expect(pointer.handle(.init(.press, column: 2, row: 0), scene: previous, theme: Theme()).event == .rebuild(action: nil))
 
         // A press normally rebuilds the view before the matching release arrives.
         renderer.invalidate()
         renderer.updateTree(root)
         _ = renderer.renderGrid(width: 12, height: 1, environment: environment)
         let current = try #require(renderer.geometry)
-        let result = pointer.handle(.init(.release, column: 2, row: 0), geometry: useCurrentGeometry ? current : previous, theme: Theme())
+        let result = pointer.handle(.init(.release, column: 2, row: 0), scene: useCurrentGeometry ? current : previous, theme: Theme())
         #expect(result.event == (useCurrentGeometry ? .rebuild(action: .activated("open")) : .repaint))
     }
 }

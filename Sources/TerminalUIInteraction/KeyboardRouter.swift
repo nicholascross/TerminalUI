@@ -26,10 +26,10 @@ package struct KeyboardRouter {
         let effects = SurfaceInputEffects()
         let result = handleKey(key, in: root, theme: theme, repaintTarget: &repaintTarget, effects: effects)
         if effects.needsLayout, let repaintTarget {
-            return .invalidateLayout(.state(repaintTarget), result: result)
+            return .invalidateLayout(repaintTarget, result: result)
         }
         if result == .repaint, previousFocus == focus.focusedID, let repaintTarget {
-            return .repaint(.state(repaintTarget))
+            return .repaint(repaintTarget)
         }
         return .rebuild(result.action)
     }
@@ -97,14 +97,9 @@ package struct KeyboardRouter {
         switch control.kind {
         case .surface:
             let result = states.respond(to: .key(key), on: control, focused: true, theme: theme, effects: effects)
-            if result == .repaint || effects.needsLayout { repaintTarget = control.stateKey }
-            return result ?? (effects.needsLayout ? .repaint : .rebuild(action: .unhandledKey(key)))
-        case let .custom(widget):
-            switch widget.respond(to: key, context: WidgetEventContext(focused: true, theme: theme)) {
-            case .unhandled: return .rebuild(action: .unhandledKey(key))
-            case .consumed: return .rebuild(action: nil)
-            case let .action(action): return .rebuild(action: action)
-            }
+            let hasEffects = effects.needsLayout || effects.requestedOffset != nil
+            if result == .repaint || hasEffects { repaintTarget = control.stateKey }
+            return result ?? (hasEffects ? .repaint : .rebuild(action: .unhandledKey(key)))
         case let .container(container):
             if let delegate = control.focusDelegate, let policy = control.focusDelegation {
                 return handleDelegatedKey(key, delegate: delegate, policy: policy, theme: theme,

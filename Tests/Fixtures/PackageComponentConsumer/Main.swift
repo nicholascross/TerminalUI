@@ -109,12 +109,9 @@ struct PackageComponentConsumer {
         let panel: Element
         if relocated {
             let outline = Outline(title: "Controls", hasHeader: false, minimumHeaderWidth: 0)
-            var container = ElementContainer(layout: .custom(outline), children: [content])
-            container.decoration = .init(draw: outline.draw, finish: outline.joinStrokes)
-            container.decorationInsets = .all(1)
-            container.focusesDescendantOnPress = true
-            panel = .container(container).resizingLayout(.init(id: "controls", edge: .trailing, minimum: 0, maximum: nil, preferredSize: 32),
-                                                         handle: Outline.resizeHandle(edge: .trailing, visible: true), onResize: onResize)
+            panel = .layout(outline, children: [content]).decorated(outline.decoration, focusesDescendantOnPress: true)
+                .resizable(id: "controls", edge: .trailing, preferredSize: 32,
+                           handle: Outline.resizeHandle(edge: .trailing, visible: true), onResize: onResize)
         } else {
             panel = Element.panel(title: "Controls", content: content)
                 .resizable(id: "controls", edge: .trailing, preferredSize: 32, onResize: onResize)

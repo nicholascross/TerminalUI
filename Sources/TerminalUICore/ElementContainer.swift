@@ -81,43 +81,13 @@ package struct ElementContainer {
         }
     }
 
-    /// Decorations can draw before children and then compose against the cells they produced.
-    package struct Decoration {
-        package let draw: (DecorationContext, inout Canvas) -> Void
-        package let finish: ((DecorationContext, inout Canvas) -> Void)?
-        package let repaintAsUnit: Bool
-
-        package init(draw: @escaping (DecorationContext, inout Canvas) -> Void,
-                     finish: ((DecorationContext, inout Canvas) -> Void)? = nil, repaintAsUnit: Bool = false) {
-            self.draw = draw
-            self.finish = finish
-            self.repaintAsUnit = repaintAsUnit
-        }
-
-        package init(widget: any CustomWidget) {
-            self.init(draw: { context, canvas in context.drawing.draw(widget, in: &canvas) }, repaintAsUnit: true)
-        }
-    }
-
-    package struct DecorationContext {
-        package let drawing: ElementPaintContext
-        package let containsFocus: Bool
-        package let repaintingDescendant: Bool
-
-        package init(drawing: ElementPaintContext, containsFocus: Bool, repaintingDescendant: Bool) {
-            self.drawing = drawing
-            self.containsFocus = containsFocus
-            self.repaintingDescendant = repaintingDescendant
-        }
-    }
-
     package var layout: Layout
     package let declarationIdentity = DeclarationIdentity()
     package var children: [Element]
     package var modalID: String?
     package var focusDelegation: FocusDelegation?
     package var childInput: ChildInput = .all
-    package var decoration: Decoration?
+    package var decoration: ContainerDecoration?
     package var focusesDescendantOnPress = false
     /// Minimum space added by the container's drawing beyond its children.
     package var decorationInsets: Insets?
@@ -126,7 +96,7 @@ package struct ElementContainer {
     package var layerPresentation: LayerPresentation?
 
     package init(layout: Layout, children: [Element], modalID: String? = nil, childInput: ChildInput = .all,
-                 decoration: Decoration? = nil, viewport: Viewport? = nil, layerPresentation: LayerPresentation? = nil,
+                 decoration: ContainerDecoration? = nil, viewport: Viewport? = nil, layerPresentation: LayerPresentation? = nil,
                  focusDelegation: FocusDelegation? = nil) {
         self.layout = layout
         self.children = children

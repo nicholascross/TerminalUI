@@ -30,7 +30,7 @@ let package = Package(
         .target(name: "TerminalUICore"),
         .target(name: "TerminalUIInput", dependencies: ["TerminalUICore"]),
         .target(name: "TerminalUILayoutEngine", dependencies: ["TerminalUICore"]),
-        .target(name: "TerminalUIInteraction", dependencies: ["TerminalUICore", "TerminalUILayoutEngine"]),
+        .target(name: "TerminalUIInteraction", dependencies: ["TerminalUICore"]),
         .target(name: "TerminalUIRendering", dependencies: ["TerminalUICore", "TerminalUILayoutEngine", "TerminalUIInteraction"]),
         .target(name: "TerminalUIRuntime", dependencies: ["TerminalUICore", "TerminalUIInput", "TerminalUIRendering", "CTerminalSupport"]),
         .target(name: "TerminalUIEngine", dependencies: ["TerminalUICore", "TerminalUIInput", "TerminalUIRendering", "TerminalUIRuntime"]),

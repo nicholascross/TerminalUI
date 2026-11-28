@@ -75,6 +75,7 @@ public final class TerminalHost {
     }
 
     private func publishFocus(to source: any TerminalPresentationSource) {
+        guard inputSize != nil, activeSource === source, source.revision == sourceRevision else { return }
         let target = focusedTarget
         guard lastNotifiedFocus != target else { return }
         lastNotifiedFocus = target
@@ -171,7 +172,8 @@ public final class TerminalHost {
             self?.needsRepaint = true
             self?.updateWakeup?.signal()
         }, focus: { [weak self, weak source] id, root in
-            guard let self, let source else { return false }
+            guard let self, let source, self.activeSource === source else { return false }
+            self.installPresentation(root, source: source)
             let focused = self.engine.focus(id, in: root)
             self.publishFocus(to: source)
             if focused { self.needsRepaint = true; self.updateWakeup?.signal() }
@@ -192,9 +194,13 @@ public final class TerminalHost {
         source.connect(services)
     }
 
+    package func setPreviewSize(width: Int, height: Int) {
+        inputSize = TerminalSize(columns: width, rows: height)
+    }
+
     /// Resolves a frame using the host's focus and theme without acquiring a TTY.
     public func preview(_ source: any TerminalPresentationSource, width: Int = 80, height: Int = 24) -> [String] {
-        inputSize = TerminalSize(columns: width, rows: height)
+        setPreviewSize(width: width, height: height)
         _ = currentView(source)
         let frame = engine.repaintGrid(width: width, height: height)
         publishFocus(to: source)
@@ -207,11 +213,7 @@ public final class TerminalHost {
         var root = source.resolve(invalidateRoot: needsViewRebuild)
         needsViewRebuild = false
         while true {
-            if sourceRevision != source.revision {
-                sourceRevision = source.revision
-                retainedRoot = root
-                engine.updateTree(root)
-            }
+            installPresentation(root, source: source)
             publishFocus(to: source)
             guard source.hasPendingUpdates else { return root }
             // Focus feedback can dirty component state. Resolve it before dispatch or painting.
@@ -220,6 +222,16 @@ public final class TerminalHost {
             // A transaction can deliberately defer resolution until its outermost scope exits.
             if source.revision == previousRevision { return root }
         }
+    }
+
+    private func installPresentation(_ root: Element, source: any TerminalPresentationSource) {
+        let size = inputSize.map { WidgetSize(width: $0.columns, height: $0.rows) }
+        if sourceRevision != source.revision {
+            sourceRevision = source.revision
+            retainedRoot = root
+            engine.updateTree(root, size: size)
+        }
+        if let size { engine.prepareNavigation(size: size) }
     }
 
     /// Shared by the terminal loop and terminal-independent interaction tests.

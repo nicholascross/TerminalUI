@@ -44,7 +44,7 @@ package extension Element {
     }
 
     var textSource: (any SelectableTextSource)? {
-        if case let .surface(surface) = kind { return surface.content as? any SelectableTextSource }
+        if case let .surface(surface) = kind { return surface.content.value(as: (any SelectableTextSource).self) }
         return nil
     }
 
@@ -52,14 +52,12 @@ package extension Element {
         switch kind {
         case let .surface(surface): surface.id
         case let .container(container): container.viewport?.id
-        case let .custom(widget): widget.id
         default: nil
         }
     }
 
     var focusableControlID: String? {
         guard allowsFocus else { return nil }
-        if case let .custom(widget) = kind, !widget.isFocusable { return nil }
         return controlID
     }
 

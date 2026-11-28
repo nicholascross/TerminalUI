@@ -21,6 +21,7 @@ public final class UIEngine {
     private let pointer: PointerRouter
     private let renderer: FrameRenderer
     private var renderedSize: WidgetSize?
+    private var inputSize: WidgetSize?
     var textLayoutCount: Int {
         renderer.textLayoutCount
     }
@@ -41,7 +42,7 @@ public final class UIEngine {
         self.states = states
         keyboard = KeyboardRouter(states: states, focus: focus, tree: tree,
                                   shortcuts: ScopeShortcutRouter())
-        pointer = PointerRouter(states: states, focus: focus, tree: tree, motionEnabled: pointerMotionEnabled)
+        pointer = PointerRouter(states: states, focus: focus, motionEnabled: pointerMotionEnabled)
         let measurement = LayoutMeasurer(resources: states.resources, preferredLayoutSize: states.preferredLayoutSize(for:),
                                          surfaceState: states.surfaceState(for:))
         renderer = FrameRenderer(states: states, tree: tree, measurement: measurement,
@@ -105,7 +106,7 @@ public final class UIEngine {
         commit: (_ callback: @MainActor () -> Void) -> Void = { _ in },
     ) -> UIEventResult {
         let geometry = renderer.geometry
-        let outcome = pointer.handle(mouse, geometry: geometry, theme: theme)
+        let outcome = pointer.handle(mouse, scene: geometry, theme: theme)
         if case let .textSelection(copy?) = outcome, !copy.isEmpty { copySelection(copy) }
         return apply(outcome, notifyResize: commit)
     }
@@ -116,55 +117,60 @@ public final class UIEngine {
     }
 
     public func renderGrid(_ element: Element, width: Int, height: Int) -> CellGrid {
-        updateTree(element)
+        updateTree(element, size: WidgetSize(width: width, height: height))
         return repaintGrid(width: width, height: height)
     }
 
-    package func updateTree(_ element: Element) {
-        let root = renderer.updateTree(element)
+    package func updateTree(_ element: Element, size: WidgetSize? = nil) {
+        renderer.updateTree(element)
+        if let size = size ?? inputSize {
+            _ = renderer.prepareParticipation(size: size, theme: theme)
+        }
         synchronizeFocus(renderer.navigationRoot(for: element), preservingSelection: true)
         states.evictInactive(excluding: Set(tree.stateKeys(element)))
-        pointer.reconcileSelection(in: root)
+        pointer.reconcileSelection()
     }
 
-    /// Paints the current tree without reconciling elements or invalidating measurements.
-    package func repaintGrid(width: Int, height: Int) -> CellGrid {
-        let size = WidgetSize(width: width, height: height)
+    /// Resolve allocation-dependent focus before the host observes it or delivers input.
+    package func prepareNavigation(size: WidgetSize) {
+        inputSize = size
         _ = apply(pointer.resize(to: size))
-        renderedSize = size
-        var captureOutcome = InteractionOutcome.unchanged
-        var changedNavigation: Element?
-        func paint(notifyCapture: Bool) -> CellGrid {
-            renderer.renderGrid(width: width, height: height,
-                                environment: RenderEnvironment(theme: theme, focusedID: focusedID, capturedPath: pointer.capturedPath)) { geometry in
-                if notifyCapture {
-                    changedNavigation = renderer.changedNavigationAfterPlacement()
-                    if let changedNavigation, let root = geometry?.root {
-                        pointer.reconcileSelection(in: root, navigation: changedNavigation)
-                    }
-                    captureOutcome = pointer.geometryDidResolve(geometry)
-                }
-                return pointer.textSelection
-            }
-        }
-        let frame = paint(notifyCapture: true)
-        var captureChanged = false
-        if case .unchanged = captureOutcome {} else {
-            _ = apply(captureOutcome)
-            captureChanged = true
-        }
-        var focusChanged = false
-        if let changedNavigation, focusManager.validatePlacement(changedNavigation) {
+        guard let navigation = renderer.prepareParticipation(size: size, theme: theme) else { return }
+        if focusManager.validatePlacement(navigation) {
             states.resumeAutomaticVisibility()
             _ = apply(pointer.cancelPress(preservingSelection: true))
             renderer.invalidate()
-            focusChanged = true
         }
-        return captureChanged || focusChanged ? paint(notifyCapture: false) : frame
+    }
+
+    /// Paints the current tree without reconciling elements.
+    package func repaintGrid(width: Int, height: Int) -> CellGrid {
+        let size = WidgetSize(width: width, height: height)
+        renderedSize = size
+        var feedback = InteractionOutcome.unchanged
+        func paint(notifyCapture: Bool, validateCapture: Bool = true) -> CellGrid {
+            prepareNavigation(size: size)
+            return renderer.renderGrid(width: width, height: height, environment: RenderEnvironment(theme: theme, focusedID: focusedID)) {
+                if renderer.changedNavigationAfterPlacement() != nil { pointer.reconcileSelection() }
+                if validateCapture { feedback = pointer.geometryDidResolve(notifyCapture: notifyCapture) }
+            }
+        }
+
+        let frame = paint(notifyCapture: true)
+        if case .unchanged = feedback { return frame }
+        _ = apply(feedback)
+
+        // Placement feedback runs once per frame. Revalidate the result, then finish any
+        // required rollback after termination without giving the old capture more feedback.
+        feedback = .unchanged
+        let corrected = paint(notifyCapture: false)
+        if case .unchanged = feedback { return corrected }
+        _ = apply(feedback)
+        return paint(notifyCapture: false, validateCapture: false)
     }
 
     private func resolvePendingLayout() {
-        guard renderer.hasLayoutDamage, let size = renderedSize else { return }
+        guard renderer.hasLayoutDamage, let size = inputSize else { return }
         _ = repaintGrid(width: size.width, height: size.height)
     }
 
@@ -179,12 +185,12 @@ public final class UIEngine {
     }
 
     package var wantsPointerTick: Bool {
-        renderer.geometry.map { pointer.wantsTick(in: $0) } ?? false
+        renderer.geometry != nil && pointer.wantsTick
     }
 
     package func tickPointer() -> UIEventResult? {
-        guard let geometry = renderer.geometry else { return nil }
-        let outcome = pointer.tick(in: geometry)
+        guard renderer.geometry != nil else { return nil }
+        let outcome = pointer.tick()
         if case .unchanged = outcome { return nil }
         return apply(outcome)
     }
@@ -194,12 +200,13 @@ public final class UIEngine {
     ) -> UIEventResult {
         switch outcome {
         case .unchanged: break
-        case let .repaint(target): renderer.repaint(target)
+        case let .repaint(target): renderer.repaint(.state(target))
         case .rebuild: renderer.invalidate()
         case .textSelection: renderer.repaintTextSelection()
-        case let .invalidateLayout(target, _): renderer.invalidateLayout(for: target)
-        case let .resize(node, allocation, commit):
-            if renderer.applyResize(allocation, to: node, commit: commit), let notify = commit?.notify { notifyResize(notify) }
+        case let .invalidateLayout(target, _): renderer.invalidateLayout(for: .state(target))
+        case let .pointer(damage, needsLayout, _): damage.apply(needsLayout)
+        case let .resize(apply, notify):
+            if apply(), let notify { notifyResize(notify) }
         }
         return outcome.event
     }

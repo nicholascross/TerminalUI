@@ -33,10 +33,10 @@ public struct StackLayout: ElementLayout {
     }
 
     package func plan(
-        _ proposal: LayoutProposal, subviews: [LayoutSubview], panels: [Int: StackChildResize] = [:],
-        previousResize: StackResizeAllocation? = nil,
-    ) -> (size: WidgetSize, placements: [LayoutPlacement], resize: StackResizeAllocation?) {
-        guard !subviews.isEmpty else { return (WidgetSize(width: 0, height: 0), [], nil) }
+        _ proposal: LayoutProposal, subviews: [LayoutSubview], constraints: LayoutResizeConstraints? = nil,
+    ) -> ResizableLayoutPlacement {
+        guard !subviews.isEmpty else { return .init(size: WidgetSize(width: 0, height: 0), placements: []) }
+        let panels = constraints?.requests ?? [:]
         let vertical = axis == .vertical
         let offeredMain = vertical ? proposal.height : proposal.width
         let offeredCross = vertical ? proposal.width : proposal.height
@@ -57,7 +57,7 @@ public struct StackLayout: ElementLayout {
         for (index, panel) in panels {
             sizes[index] = min(panel.limits.upperBound, max(panel.limits.lowerBound, sizes[index]))
         }
-        var resize: StackResizeAllocation?
+        var resize: LayoutResizeConstraints.Allocation?
         if let offeredMain {
             let budget = max(0, offeredMain - totalGap)
             let minimums = panels.isEmpty ? [] : policies.indices.map { panels[$0]?.limits.lowerBound ?? policies[$0].minimumCells }
@@ -72,19 +72,13 @@ public struct StackLayout: ElementLayout {
             }
             let expandable = policies.indices.filter { isFlexible(policies[$0]) }
             StackResizeAllocation.expand(&sizes, policies: policies, remaining: budget - sizes.reduce(0, +), eligible: expandable)
-            if canResize {
-                var allocation = StackResizeAllocation(budget: budget, baseline: sizes, policies: policies, panels: panels)
-                if let previousResize, previousResize.contract == allocation.contract {
-                    allocation = previousResize
-                } else {
-                    allocation.applyPreferences()
-                }
+            if canResize, let allocation = constraints?.resolve(budget: budget, baseline: sizes, policies: policies) {
                 sizes = allocation.sizes
                 resize = allocation
             }
         } else {
             for (index, panel) in panels {
-                if let preferred = panel.preferred {
+                if let preferred = panel.preferredSize {
                     sizes[index] = min(panel.limits.upperBound, max(panel.limits.lowerBound, preferred))
                 }
             }
@@ -124,7 +118,7 @@ public struct StackLayout: ElementLayout {
             offset = min(4096, offset + sizes[index] + gap)
             return placement
         }
-        return (size, placements, resize)
+        return ResizableLayoutPlacement(size: size, placements: placements, allocation: resize)
     }
 
     private func preferred(_ ideal: Int, policy: LayoutPreference, offered: Bool) -> Int {
@@ -166,14 +160,13 @@ public struct StackLayout: ElementLayout {
 }
 
 extension StackLayout: ContainerLayout, ResizableElementLayout {
-    package var placesAllVisibleChildren: Bool { true }
-    package var resizesVertically: Bool { axis == .vertical }
+    public var resizesVertically: Bool { axis == .vertical }
 
-    package func planResize(
+    public func planResize(
         _ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?,
-        panels: [Int: StackChildResize], previous: StackResizeAllocation?,
-    ) -> (size: WidgetSize, placements: [LayoutPlacement], resize: StackResizeAllocation?) {
+        constraints: LayoutResizeConstraints,
+    ) -> ResizableLayoutPlacement {
         let layout = StackLayout(axis: axis, spacing: spacing, alignment: alignment ?? self.alignment)
-        return layout.plan(proposal, subviews: subviews, panels: panels, previousResize: previous)
+        return layout.plan(proposal, subviews: subviews, constraints: constraints)
     }
 }

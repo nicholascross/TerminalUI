@@ -125,7 +125,7 @@ package extension LayoutMeasurer {
         }
         switch element.kind {
         case .boundary: return preference(of: node.children[0], vertical: vertical, theme: theme)
-        case let .surface(surface): return surface.content.layoutPreference(vertical: vertical)
+        case let .surface(surface): return surface.content.layoutPreference(vertical)
         case let .container(container):
             if container.viewport != nil { return .flexible() }
             return containerPreference(container.layout, of: node, vertical: vertical, theme: theme)

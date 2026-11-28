@@ -24,8 +24,8 @@ package struct WidgetStateKey: Hashable {
         self.id = id
     }
 
-    package init(surface: any ElementSurface.Type, variant: AnyHashable?, id: String) {
-        namespace = .surface(ObjectIdentifier(surface), variant)
+    package init(surface: ObjectIdentifier, variant: AnyHashable?, id: String) {
+        namespace = .surface(surface, variant)
         self.id = id
     }
 }

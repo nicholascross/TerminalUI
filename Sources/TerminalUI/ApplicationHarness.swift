@@ -8,6 +8,7 @@ public final class ApplicationHarness<Root: TerminalView> {
     public init(root: Root, configuration: TerminalConfiguration = .init(), theme: Theme = .init(), diagnostic: (@MainActor (String) -> Void)? = nil)
     {
         app = TerminalApp(root: root, configuration: configuration, theme: theme, diagnostic: diagnostic)
+        app.host.setPreviewSize(width: 80, height: 24)
     }
     public var context: TerminalApplicationContext { app.context }
     public var focusedTarget: ScopedFocusTarget? { app.host.focusedTarget }

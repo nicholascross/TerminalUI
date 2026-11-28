@@ -2,11 +2,11 @@
 public enum PanelResizeEdge: Equatable, Sendable {
     case leading, trailing, top, bottom
 
-    package var vertical: Bool {
+    public var vertical: Bool {
         self == .top || self == .bottom
     }
 
-    package var isEnd: Bool {
+    public var isEnd: Bool {
         self == .trailing || self == .bottom
     }
 }
