@@ -24,7 +24,7 @@ print('EngineDemo selection, text input, mouse opt-out and terminal restoration 
 
 # Keep regression controls out of the public examples, just as ComponentHostProbe does.
 bin_path = Path(subprocess.check_output(['swift', 'build', '--show-bin-path'], text=True).strip())
-modules = ['CTerminalSupport', 'TerminalUICore', 'TerminalUIText', 'TerminalUIInput',
+modules = ['CTerminalSupport', 'TerminalUICore', 'TerminalUIInput',
            'TerminalUILayoutEngine', 'TerminalUIInteraction', 'TerminalUIRendering',
            'TerminalUIRuntime', 'TerminalUIEngine']
 objects = module_objects(bin_path, modules)

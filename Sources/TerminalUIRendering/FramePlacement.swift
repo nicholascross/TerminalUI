@@ -1,39 +1,37 @@
 import TerminalUICore
 import TerminalUIInteraction
 import TerminalUILayoutEngine
-import TerminalUIText
-
-/// A child's assigned rectangle in its parent's content coordinates.
-struct ChildPlacement {
-    let node: LayoutNode
-    let rect: MouseRect
-}
 
 struct ContentPlacement {
     var children: [ChildPlacement] = []
     var unplaced: [LayoutNode] = []
     var resize: StackResizeAllocation?
-    var titleWidth: Int?
+    var resizeChildren: [LayoutNode] = []
     var backdrop: ElementContainer.LayerPresentation.Backdrop?
 }
 
 struct ViewportPlacement {
     let content: MouseRect
-    let offset: Int
-    let limit: Int
+    let scroll: ResolvedViewport
     let reveal: RevealBounds?
 }
 
-/// Resolves placements on the reveal path before painting and reuses them when drawing.
+struct PreparedSurface {
+    let size: WidgetSize
+    let revealsContent: Bool
+    let plan: any ResolvedSurface
+}
+
+/// Resolves placements and reuses plans already needed for reveal or input.
 final class FramePlacement {
-    let measurement: LayoutMeasurer
-    let metrics: TextMetrics
-    let theme: Theme
+    private let measurement: LayoutMeasurer
+    private let theme: Theme
     private let root: LayoutNode
     private let states: WidgetStateStore
     private let targetID: String?
     private var contentOnRevealPath: [ObjectIdentifier: ContentPlacement] = [:]
     private var viewportsOnRevealPath: [ObjectIdentifier: ViewportPlacement] = [:]
+    var preparedSurfaces: [ObjectIdentifier: PreparedSurface] = [:]
 
     private lazy var targetBranches: Set<ObjectIdentifier> = {
         guard let targetID else { return [] }
@@ -51,13 +49,12 @@ final class FramePlacement {
 
     init(
         root: LayoutNode, states: WidgetStateStore, targetID: String?, measurement: LayoutMeasurer,
-        metrics: TextMetrics, theme: Theme,
+        theme: Theme,
     ) {
         self.root = root
         self.states = states
         self.targetID = targetID
         self.measurement = measurement
-        self.metrics = metrics
         self.theme = theme
     }
 
@@ -69,17 +66,46 @@ final class FramePlacement {
         contentOnRevealPath[ObjectIdentifier(node)] ?? placeContent(layout, of: node, size: size)
     }
 
+    func surface(_ surface: SurfaceElement, of node: LayoutNode, size: WidgetSize) -> any ResolvedSurface {
+        let key = surface.stateKey
+        let revealsContent = self.revealsContent(for: key)
+        if let prepared = preparedSurfaces[ObjectIdentifier(node)], prepared.size == size, prepared.revealsContent == revealsContent {
+            return prepared.plan
+        }
+        var state = key.map { states[$0].surface } ?? SurfaceState()
+        let context = SurfacePlacementContext(size: size, theme: theme, resources: states.resources,
+                                              tracksTextSource: tracksTextSource(for: node.element), revealsContent: revealsContent)
+        let placed = surface.content.place(in: context, state: &state, memo: &node.surfaceMemo)
+        if let key {
+            if let viewport = placed.viewport { state.viewport.accept(viewport) }
+            states[key].surface = state
+        }
+        return placed
+    }
+
+    func revealsContent(for key: WidgetStateKey?) -> Bool {
+        key.map { !states.manuallyScrolled.contains($0) } ?? true
+    }
+
+    func tracksTextSource(for element: Element) -> Bool {
+        states.resources.tracksSelectableText && element.isTextSelectable
+    }
+
+    func rememberViewport(_ placed: ViewportPlacement, for viewport: ElementContainer.Viewport) {
+        states[viewport.stateKey].viewport.accept(placed.scroll)
+    }
+
     func viewport(
         _ viewport: ElementContainer.Viewport, layout: ElementContainer.Layout, of node: LayoutNode, size: WidgetSize,
     ) -> ViewportPlacement {
         if let placed = viewportsOnRevealPath[ObjectIdentifier(node)] { return placed }
-        let width = size.width - viewport.scrollbarWidth(for: size.width)
+        let width = size.width - viewport.gutterWidth(for: size.width)
         let measuredHeight = measurement.measureContent(layout, in: node, width: width, theme: theme).1
         let height = min(4096, max(size.height, measuredHeight))
         let limit = max(0, height - size.height)
         let state = states[viewport.stateKey].viewport
-        var offset = min(max(0, state.offset ?? 0), limit)
-        if viewport.followsEnd, (state.offset ?? 0) >= (state.limit ?? 0) { offset = limit }
+        var offset = min(max(0, state.offset), limit)
+        if viewport.followsEnd, state.offset >= (state.resolved?.limit ?? 0) { offset = limit }
         let bounds: RevealBounds?
         if targetID != viewport.id, !states.manuallyScrolled.contains(viewport.stateKey), containsTarget(node) {
             let placed = content(layout, of: node, size: WidgetSize(width: width, height: height))
@@ -90,7 +116,8 @@ final class FramePlacement {
             bounds = nil
         }
         return ViewportPlacement(
-            content: MouseRect(column: 0, row: 0, width: width, height: height), offset: offset, limit: limit,
+            content: MouseRect(column: 0, row: 0, width: width, height: height),
+            scroll: ResolvedViewport(offset: offset, limit: limit, pageSize: size.height),
             reveal: bounds.map { RevealBounds(row: $0.row - offset, height: min($0.height, size.height)) },
         )
     }
@@ -138,9 +165,7 @@ final class FramePlacement {
         switch layout {
         case .fill:
             return ContentPlacement(children: node.children.prefix(1).map { ChildPlacement(node: $0, rect: rect) })
-        case let .frame(title):
-            return placeFrame(node, title: title, size: size)
-        case .custom, .stack:
+        case .custom:
             guard let strategy = measurement.childLayout(layout, of: node, theme: theme) else { return ContentPlacement() }
             let plan = strategy.place(in: size)
             return place(plan.placements, children: strategy.children, size: size, resize: plan.resize)
@@ -167,7 +192,7 @@ final class FramePlacement {
     private func place(
         _ placements: [LayoutPlacement], children: [LayoutNode], size: WidgetSize, resize: StackResizeAllocation?,
     ) -> ContentPlacement {
-        var result = ContentPlacement(resize: resize)
+        var result = ContentPlacement(resize: resize, resizeChildren: resize == nil ? [] : children)
         var placed = Set<Int>()
         for placement in placements where children.indices.contains(placement.index) && placed.insert(placement.index).inserted {
             let left = min(size.width, placement.x), top = min(size.height, placement.y)
@@ -181,28 +206,6 @@ final class FramePlacement {
         return result
     }
 
-    private func placeFrame(_ node: LayoutNode, title: String, size: WidgetSize) -> ContentPlacement {
-        var result = ContentPlacement()
-        if let header = node.panelHeader, size.width > 2 {
-            let available = size.width - 2
-            let titleWidth = min(metrics.cellLength(title), max(0, available - header.element.panelTabLabelWidth - 3))
-            let offset = titleWidth == 0 ? 0 : titleWidth + 3
-            let width = measurement.measure(header, width: available - offset, theme: theme).0
-            result.titleWidth = titleWidth
-            result.children.append(ChildPlacement(node: header, rect: MouseRect(column: 1 + offset, row: 0, width: width, height: 1)))
-        } else if let header = node.panelHeader {
-            result.unplaced.append(header)
-        }
-        if let body = node.children.last {
-            if size.width > 2, size.height > 2 {
-                let rect = MouseRect(column: 1, row: 1, width: size.width - 2, height: size.height - 2)
-                result.children.append(ChildPlacement(node: body, rect: rect))
-            } else {
-                result.unplaced.append(body)
-            }
-        }
-        return result
-    }
 }
 
 /// A reveal target in the current canvas's coordinate space.

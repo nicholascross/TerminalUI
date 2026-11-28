@@ -69,15 +69,17 @@ struct MenuCollection<Item: Identifiable> {
         let ids = Dictionary(uniqueKeysWithValues: menuItems.map { ($0.id, "@menu-item:" + $0.id) })
         func mark(_ element: Element) -> Element {
             var value = element.replacingChildren(element.children.map(mark))
-            value.localMenuActionIDs = ids
+            value.localActivationIDs = ids
             return value
         }
         var value = mark(element)
-        value.isCollectionMenu = true
+        value.activationObservers = []
         for (item, menuItem) in zip(items, menuItems) {
-            value.behaviors.append(ElementBehavior(.activate, id: "@menu-item:" + menuItem.id) { _ in
+            var behavior = ElementBehavior(.activate, id: "@menu-item:" + menuItem.id) { _ in
                 if menuItem.unavailableReason == nil { onActivate(item) }
-            })
+            }
+            behavior.acceptsActivationObservers = true
+            value.behaviors.append(behavior)
         }
         return value
     }

@@ -3,32 +3,39 @@ import TerminalUICore
 import Testing
 
 struct WidgetStateStoreTests {
-    @Test func `reset clears all control kinds while preserving unrelated state`() {
+    @Test func `reset clears all control kinds while preserving unrelated state`() throws {
         let states = WidgetStateStore()
-        for kind in WidgetStateKey.Kind.allCases {
-            states[WidgetStateKey(kind, "shared")].editor.caret = 3
-            states[WidgetStateKey(kind, "shared")].viewport.offset = 4
+        let field = try #require(Element.textField(id: "shared", value: "").stateKey)
+        let editor = try #require(Element.textEditor(id: "shared", value: "").stateKey)
+        #expect(field != editor)
+        let keys = WidgetStateKey.Kind.allCases.map { WidgetStateKey($0, "shared") } + [field, editor]
+        let other = try #require(Element.textEditor(id: "other", value: "").stateKey)
+        for key in keys {
+            states[key].surface[Int.self] = 3
+            states[key].viewport.requestedOffset = 4
         }
-        states[WidgetStateKey(.editor, "other")].editor.selection = 2
+        states[other].surface[Int.self] = 2
         states.reset(id: "shared")
-        for kind in WidgetStateKey.Kind.allCases {
-            #expect(states[WidgetStateKey(kind, "shared")] == WidgetState())
+        for key in keys {
+            #expect(states[key].isEmpty)
         }
-        #expect(states[WidgetStateKey(.editor, "other")].editor.selection == 2)
+        #expect(states[other].surface[Int.self] == 2)
     }
 
-    @Test func `inactive eviction preserves active records and recent editor and viewport state`() {
+    @Test func `inactive eviction preserves active records and recent editor and viewport state`() throws {
         let states = WidgetStateStore(inactiveLimit: 1)
-        states[WidgetStateKey(.editor, "active")].editor.caret = 1
-        states[WidgetStateKey(.editor, "old")].editor.caret = 2
-        states[WidgetStateKey(.editor, "old")].viewport.offset = 3
-        states.evictInactive(excluding: [WidgetStateKey(.editor, "active")])
-        states[WidgetStateKey(.scroll, "recent")].viewport.offset = 4
-        states.evictInactive(excluding: [WidgetStateKey(.editor, "active")])
-        #expect(states[WidgetStateKey(.editor, "old")] == WidgetState())
-        #expect(states[WidgetStateKey(.editor, "active")].editor.caret == 1)
-        #expect(states[WidgetStateKey(.scroll, "recent")].viewport.offset == 4)
+        let active = try #require(Element.textEditor(id: "active", value: "").stateKey)
+        let old = try #require(Element.textEditor(id: "old", value: "").stateKey)
+        states[active].surface[Int.self] = 1
+        states[old].surface[Int.self] = 2
+        states[old].viewport.requestedOffset = 3
+        states.evictInactive(excluding: [active])
+        states[WidgetStateKey(.scroll, "recent")].viewport.requestedOffset = 4
+        states.evictInactive(excluding: [active])
+        #expect(states[old].isEmpty)
+        #expect(states[active].surface[Int.self] == 1)
+        #expect(states[WidgetStateKey(.scroll, "recent")].viewport.requestedOffset == 4)
         states.evictInactive(excluding: [WidgetStateKey(.scroll, "recent")])
-        #expect(states[WidgetStateKey(.editor, "active")].editor.caret == 1)
+        #expect(states[active].surface[Int.self] == 1)
     }
 }

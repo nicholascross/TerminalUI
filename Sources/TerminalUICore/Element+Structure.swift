@@ -16,10 +16,10 @@ package extension Element {
         return false
     }
 
-    var viewportID: String? {
+    var scrollStateKey: WidgetStateKey? {
         switch kind {
-        case let .field(id, _, _, _), let .list(id, _, _), let .table(id, _, _, _, _): id
-        case let .container(container): container.viewport?.id
+        case let .surface(surface) where surface.scrollable: surface.stateKey
+        case let .container(container): container.viewport?.stateKey
         default: nil
         }
     }
@@ -36,14 +36,21 @@ package extension Element {
         onlyTopmostChildReceivesInput ? children.suffix(1) : children[...]
     }
 
-    var textSource: TextContent? {
-        if case let .text(source) = kind { return source }
+    var focusDelegation: ElementContainer.FocusDelegation? { container?.focusDelegation }
+
+    var focusDelegate: Element? {
+        guard let delegation = focusDelegation, inputChildren.indices.contains(delegation.childIndex) else { return nil }
+        return children[delegation.childIndex]
+    }
+
+    var textSource: (any SelectableTextSource)? {
+        if case let .surface(surface) = kind { return surface.content as? any SelectableTextSource }
         return nil
     }
 
     var controlID: String? {
         switch kind {
-        case let .button(_, id), let .field(id, _, _, _), let .list(id, _, _), let .table(id, _, _, _, _): id
+        case let .surface(surface): surface.id
         case let .container(container): container.viewport?.id
         case let .custom(widget): widget.id
         default: nil
@@ -57,11 +64,8 @@ package extension Element {
     }
 
     var stateKey: WidgetStateKey? {
-        if let panelResize { return panelResize.stateKey }
         switch kind {
-        case let .field(id, _, _, multiline): return WidgetStateKey(field: id, multiline: multiline)
-        case let .list(id, _, _): return WidgetStateKey(.list, id)
-        case let .table(id, _, _, _, _): return WidgetStateKey(.table, id)
+        case let .surface(surface): return surface.stateKey
         case let .container(container): return container.viewport?.stateKey
         default: return nil
         }

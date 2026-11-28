@@ -5,7 +5,8 @@ package struct ElementTree {
     package init() {}
     package func stateKeys(_ element: Element) -> [WidgetStateKey] {
         guard element.isVisible else { return [] }
-        let own = element.stateKey.map { [$0] } ?? []
+        var own = element.stateKey.map { [$0] } ?? []
+        if let resize = element.layoutResize { own.append(resize.stateKey) }
         return own + element.children.flatMap { stateKeys($0) }
     }
 
@@ -20,14 +21,15 @@ package struct ElementTree {
 
     package func focusables(_ element: Element) -> [(String, Element)] {
         guard element.isVisible, element.isEnabled else { return [] }
-        if element.onlyTopmostChildReceivesInput { return element.inputChildren.flatMap { focusables($0) } }
-        if let container = element.container, let header = container.header, let body = container.children.last {
-            let controls = focusables(body)
-            if controls.isEmpty, element.allowsFocus, header.isVisible, header.isEnabled, let id = header.controlID {
+        if let policy = element.focusDelegation, let delegate = element.focusDelegate {
+            let controls = element.inputChildren.indices.filter { $0 != policy.childIndex }
+                .flatMap { focusables(element.inputChildren[$0]) }
+            if controls.isEmpty, element.allowsFocus, delegate.isVisible, delegate.isEnabled, let id = delegate.controlID {
                 return [(id, element)]
             }
             return controls
         }
+        if element.onlyTopmostChildReceivesInput { return element.inputChildren.flatMap { focusables($0) } }
         let own = element.focusableControlID.map { [($0, element)] } ?? []
         return own + element.children.flatMap { focusables($0) }
     }
@@ -38,12 +40,16 @@ package struct ElementTree {
         return element.inputChildren.contains { containsFocus($0, id: id) }
     }
 
-    func tabbedPanel(in element: Element, matching predicate: (Element, Element) -> Bool) -> Element? {
+    func focusGroup(
+        in element: Element, matching predicate: (Element, Element, ElementContainer.FocusDelegation) -> Bool,
+    ) -> Element? {
         guard element.isVisible, element.isEnabled else { return nil }
         for child in element.inputChildren {
-            if let panel = tabbedPanel(in: child, matching: predicate) { return panel }
+            if let group = focusGroup(in: child, matching: predicate) { return group }
         }
-        if let header = element.container?.header, predicate(element, header) { return element }
+        if let delegate = element.focusDelegate, let policy = element.focusDelegation, predicate(element, delegate, policy) {
+            return element
+        }
         return nil
     }
 }

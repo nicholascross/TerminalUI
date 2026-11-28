@@ -1,13 +1,8 @@
 /// A value describing a terminal interface. Rebuild it from application state after actions.
 public struct Element {
     package indirect enum Kind {
-        case text(TextContent)
-        case button(String, String)
-        case field(String, String, String, Bool)
-        case list(String, [ListRow], String?)
-        case table(String, [TableColumn], [TableRow], String?, Bool)
+        case surface(SurfaceElement)
         case custom(any CustomWidget)
-        case spacer, divider
         case container(ElementContainer)
         case component(any ComponentDescriptor)
         case boundary(ComponentBoundary, Element)
@@ -22,6 +17,7 @@ public struct Element {
     package var widthRule: LayoutSize = .content
     package var heightRule: LayoutSize = .content
     package var insets = Insets()
+    package var isSpacer = false
     package var textRole: TextRole = .normal
     package var styleOverride = StyleOverride()
     package var alignment: Alignment?
@@ -29,62 +25,74 @@ public struct Element {
     package var isVisible = true
     package var isEnabled = true
     package var isTextSelectable = false
-    package var wrapsParagraph = true
+    package var activationControlID: String?
     package var submitID: String?
-    package var menuResultsID: String?
-    package var dismissalButtonID: String?
+    package var focusKeyActions: [(key: KeyEvent, destination: String)] = []
+    package var dismissalActionID: String?
     package var allowsFocus = true
     package var prefersInitialFocus = false
     package var focusValue: ViewID?
     package var focusValueObservers: [FocusValueObserver] = []
-    /// Callback menu actions are local addresses; ordinary MenuItem payloads remain application IDs.
-    package var localMenuActionIDs: [String: String] = [:]
-    package var isCollectionMenu = false
-    package var menuActivationObservers: [@MainActor () -> Void] = []
-    package var listLineLimit = 1
-    package var listRowSpacing = 0
-    package var listAxis: StackLayout.Axis = .vertical
-    package var multiSelection: Set<String>?
-    package var listPrefixWidth: Int { multiSelection == nil ? 2 : 6 }
+    /// Maps declared local activation addresses while leaving other payloads intact.
+    package var localActivationIDs: [String: String] = [:]
+    /// An aggregate control can observe accepted child actions through onActivate.
+    package var activationObservers: [@MainActor () -> Void]?
     package var keyActions: [(key: KeyEvent, actionID: String, hint: String?)] = []
     package var shortcutHints = ""
-    package var menuShortcutItems: [MenuItem] = []
-    package var selectionShortcuts: [(key: KeyEvent, value: String?)] = []
+    package var scopeKeyActions: [(key: KeyEvent, action: UIAction?)] = []
+    package var unavailableActionIDs: Set<String> = []
     package var layoutWidth: LayoutPreference = .automatic
     package var layoutHeight: LayoutPreference = .automatic
     package var hasExplicitWidth = false
     package var hasExplicitHeight = false
-    package var panelResize: PanelResize?
+    package var layoutResize: LayoutResize?
     package var panelTabLabelWidth = 0
-    package var showsPanelResizeHandle = true
-    package var panelResizeDidEnd: (@MainActor (Int) -> Void)?
+    package var layoutResizeHandle: LayoutResizeHandle?
+    package var layoutResizeDidEnd: (@MainActor (Int) -> Void)?
 
-    public static func text(_ value: String) -> Self { .init(kind: .text(.line(value))) }
-    public static func paragraph(_ value: String) -> Self { .init(kind: .text(.paragraph(.plain(value)))) }
-    public static func paragraph(_ spans: [TextSpan]) -> Self { .init(kind: .text(.paragraph(.styled(spans)))) }
+    public static func text(_ value: String) -> Self { .surface(TextSurface(content: .line(value))) }
+    public static func paragraph(_ value: String) -> Self { .surface(TextSurface(content: .paragraph(.plain(value)))) }
+    public static func paragraph(_ spans: [TextSpan]) -> Self { .surface(TextSurface(content: .paragraph(.styled(spans)))) }
     /// Set to false to give each source line one row and clip overflow at the right edge.
     public func wrapping(_ enabled: Bool) -> Self {
-        switch kind {
-        case .text(.paragraph):
-            var copy = self
-            copy.wrapsParagraph = enabled
-            return copy
-        default:
-            return self
-        }
+        guard case var .surface(surface) = kind, var text = surface.content as? TextSurface,
+              case .paragraph = text.content else { return self }
+        var copy = self
+        text.wraps = enabled
+        surface.content = text
+        copy.kind = .surface(surface)
+        return copy
     }
     public static func statusBar(_ value: String) -> Self { .text(value).role(.secondary) }
     public static func column(spacing: Int = 0, _ children: [Self]) -> Self {
-        .container(.init(layout: .stack(axis: .vertical, spacing: max(0, spacing)), children: children))
+        layout(RawStackLayout(axis: .vertical, spacing: max(0, spacing)), children: children)
     }
 
     public static func row(spacing: Int = 0, _ children: [Self]) -> Self {
-        .container(.init(layout: .stack(axis: .horizontal, spacing: max(0, spacing)), children: children))
+        layout(RawStackLayout(axis: .horizontal, spacing: max(0, spacing)), children: children)
     }
     public static func panel(title: String, content: Self) -> Self { panel(title: title, content: content, header: nil) }
 
     package static func panel(title: String, content: Self, header: Self?) -> Self {
-        .container(.init(layout: .frame(title: title), children: header.map { [$0, content] } ?? [content]))
+        var container = outlinedContainer(title: title, children: header.map { [$0, content] } ?? [content],
+                                          minimumHeaderWidth: header?.panelTabLabelWidth ?? 0)
+        if header != nil {
+            container.focusDelegation = ElementContainer.FocusDelegation(childIndex: 0, fallbackKeys: [.left, .right], requestsFocusOnPress: true) {
+                action, id in
+                if case let .selectionChanged(control, _) = action { return control == id }
+                return false
+            }
+        }
+        return .container(container)
+    }
+
+    private static func outlinedContainer(title: String, children: [Self], minimumHeaderWidth: Int = 0) -> ElementContainer {
+        let outline = Outline(title: title, hasHeader: children.count > 1, minimumHeaderWidth: minimumHeaderWidth)
+        var container = ElementContainer(layout: .custom(outline), children: children)
+        container.decoration = .init(draw: outline.draw, finish: outline.joinStrokes)
+        container.decorationInsets = .all(1)
+        container.focusesDescendantOnPress = true
+        return container
     }
 
     /// Enables dragging one border of this panel in a row or column. Sizes include borders and padding.
@@ -94,19 +102,26 @@ public struct Element {
         id: String, edge: PanelResizeEdge, minimum: Int = 0, maximum: Int? = nil,
         preferredSize: Int? = nil, showsHandle: Bool = true, onResize: (@MainActor (Int) -> Void)? = nil,
     ) -> Self {
-        guard let container, container.frameTitle != nil, container.modalID == nil else { return self }
+        guard let container, container.decorationInsets != nil, container.modalID == nil else { return self }
+        let resize = LayoutResize(id: id, edge: edge, minimum: minimum, maximum: maximum, preferredSize: preferredSize)
+        return resizingLayout(resize, handle: Outline.resizeHandle(edge: edge, visible: showsHandle), onResize: onResize)
+    }
+
+    package func resizingLayout(_ resize: LayoutResize, handle: LayoutResizeHandle,
+                                onResize: (@MainActor (Int) -> Void)? = nil) -> Self {
         var copy = self
-        copy.panelResize = PanelResize(id: id, edge: edge, minimum: minimum, maximum: maximum, preferredSize: preferredSize)
-        copy.showsPanelResizeHandle = showsHandle
-        copy.panelResizeDidEnd = onResize
+        copy.layoutResize = resize
+        copy.layoutResizeHandle = handle
+        copy.layoutResizeDidEnd = onResize
         return copy
     }
+
     public static func button(_ title: String, id: String) -> Self { button(title, id: id, focusable: true) }
 
     /// Set `focusable` to false to exclude the button from focus while keeping it clickable.
     public static func button(_ title: String, id: String, focusable: Bool) -> Self {
-        var element = Self(kind: .button(title, id))
-        element.allowsFocus = focusable
+        var element = Self.surface(ButtonSurface(title: title), id: id, focusable: focusable)
+        element.activationControlID = id
         return element
     }
     /// Switch sections with Left/Right or Home/End; selection remains application-owned.
@@ -131,8 +146,16 @@ public struct Element {
         let fraction = value.isFinite ? min(1, max(0, value)) : 0
         return .text("\(Int((fraction * 100).rounded()))%")
     }
-    public static func textField(id: String, value: String, placeholder: String = "") -> Self { .init(kind: .field(id, value, placeholder, false)) }
-    public static func textEditor(id: String, value: String, placeholder: String = "") -> Self { .init(kind: .field(id, value, placeholder, true)) }
+    public static func textField(id: String, value: String, placeholder: String = "") -> Self {
+        .surface(EditorSurface(value: value, placeholder: placeholder, multiline: false),
+                 id: id, focusable: true, retainsState: true, stateVariant: false)
+    }
+
+    public static func textEditor(id: String, value: String, placeholder: String = "") -> Self {
+        .surface(EditorSurface(value: value, placeholder: placeholder, multiline: true),
+                 id: id, focusable: true, scrollable: true, stateVariant: true)
+    }
+
     /// Makes Enter activate the supplied action in this editor. Shift+Enter inserts a newline when reported by the terminal.
     public func onSubmit(_ id: String) -> Self {
         var copy = self
@@ -161,10 +184,9 @@ public struct Element {
     }
     /// Wrap titles within a bounded number of lines, with optional space between rows.
     public static func list(id: String, rows: [ListRow], selection: String?, lineLimit: Int = 1, rowSpacing: Int = 0) -> Self {
-        var element = Self(kind: .list(id, rows, selection))
-        element.listLineLimit = min(4096, max(1, lineLimit))
-        element.listRowSpacing = min(4096, max(0, rowSpacing))
-        return element
+        .surface(ListSurface(rows: rows, selection: selection, checkedIDs: nil, axis: .vertical,
+                             lineLimit: min(4096, max(1, lineLimit)), rowSpacing: min(4096, max(0, rowSpacing))),
+                 id: id, focusable: true, scrollable: true)
     }
 
     /// Displays checkable rows along an axis. Space and primary clicks emit `.selectionChanged` with the toggled row ID.
@@ -172,16 +194,16 @@ public struct Element {
         id: String, rows: [ListRow], selection: Set<String>, axis: StackLayout.Axis = .vertical,
         lineLimit: Int = 1, spacing: Int = 0,
     ) -> Self {
-        var element = list(id: id, rows: rows, selection: nil, lineLimit: lineLimit, rowSpacing: spacing)
-        element.multiSelection = selection
-        element.listAxis = axis
-        return element
+        .surface(ListSurface(rows: rows, selection: nil, checkedIDs: selection, axis: axis,
+                             lineLimit: min(4096, max(1, lineLimit)), rowSpacing: min(4096, max(0, spacing))),
+                 id: id, focusable: true, scrollable: true)
     }
 
     /// A table with a fixed header and application-owned row selection.
     /// Set `bordered` to draw an outline, column dividers and a header separator.
     public static func table(id: String, columns: [TableColumn], rows: [TableRow], selection: String?, bordered: Bool = false) -> Self {
-        .init(kind: .table(id, columns, rows, selection, bordered))
+        .surface(TableSurface(columns: columns, rows: rows, selection: selection, bordered: bordered),
+                 id: id, focusable: true, scrollable: true)
     }
     /// When following the end, appended content stays visible until the user scrolls up.
     public static func scrollView(id: String, content: Self, followsEnd: Bool = false) -> Self {
@@ -191,7 +213,7 @@ public struct Element {
     /// An enabled scrollbar reserves one trailing column when space permits and appears when content overflows.
     public static func scrollView(id: String, content: Self, followsEnd: Bool = false, showsScrollbar: Bool) -> Self {
         .container(.init(layout: .fill, children: [content],
-                         viewport: .init(id: id, followsEnd: followsEnd, showsScrollbar: showsScrollbar)))
+                         viewport: .init(id: id, followsEnd: followsEnd, decoration: showsScrollbar ? Scrollbar.decoration : nil)))
     }
 
     public static func dialog(id: String, title: String, content: Self) -> Self {
@@ -199,7 +221,10 @@ public struct Element {
     }
 
     package static func dialog(id: String, title: String, content: Self, compact: Bool) -> Self {
-        let presentation: ElementContainer.LayerPresentation? = compact ? .init(horizontal: .center, vertical: .center, backdrop: .dimmed) {
+        let dim: ElementContainer.LayerPresentation.Backdrop = { canvas, bounds, permitsFaint in
+            canvas.dimBackdrop(x: bounds.column, y: bounds.row, width: bounds.width, height: bounds.height, faintEnabled: permitsFaint)
+        }
+        let presentation: ElementContainer.LayerPresentation? = compact ? .init(horizontal: .center, vertical: .center, backdrop: dim) {
             available, intrinsic, fitting in
             let maxWidth = min(64, available.width > 8 ? available.width - 2 : available.width)
             let maxHeight = available.height > 6 ? available.height - 2 : available.height
@@ -207,7 +232,10 @@ public struct Element {
             let height = min(maxHeight, fitting(LayoutProposal(width: width, height: maxHeight)).height)
             return WidgetSize(width: width, height: height)
         } : nil
-        return .container(.init(layout: .frame(title: title), children: [content], modalID: id, layerPresentation: presentation))
+        var container = outlinedContainer(title: title, children: [content])
+        container.modalID = id
+        container.layerPresentation = presentation
+        return .container(container)
     }
     public static func custom(_ widget: any CustomWidget) -> Self { .init(kind: .custom(widget)) }
     /// Hosts ordinary children using a custom measurement and placement strategy.
@@ -215,10 +243,26 @@ public struct Element {
         .container(.init(layout: .custom(strategy), children: children))
     }
 
+    package static func surface(
+        _ surface: any ElementSurface, id: String? = nil, focusable: Bool = false, scrollable: Bool = false,
+        retainsState: Bool = false, stateVariant: AnyHashable? = nil,
+    ) -> Self {
+        var element = Self(kind: .surface(SurfaceElement(content: surface, id: id, scrollable: scrollable,
+                                                         retainsState: retainsState || scrollable, stateVariant: stateVariant)))
+        element.allowsFocus = focusable
+        return element
+    }
+
     package static func container(_ container: ElementContainer) -> Self { .init(kind: .container(container)) }
 
-    public static func spacer() -> Self { .init(kind: .spacer, widthRule: .fill(), heightRule: .fill()) }
-    public static func divider() -> Self { .init(kind: .divider) }
+    public static func spacer() -> Self {
+        var element = Self.surface(EmptySurface())
+        element.widthRule = .fill()
+        element.heightRule = .fill()
+        element.isSpacer = true
+        return element
+    }
+    public static func divider() -> Self { .surface(DividerSurface()) }
     public func overlay(_ element: Self?) -> Self {
         element.map { .container(.init(layout: .overlay, children: [self, $0], childInput: .topmost)) } ?? self
     }
@@ -293,4 +337,19 @@ public struct Element {
         copy.isEnabled = value
         return copy
     }
+}
+
+
+private struct EmptySurface: ElementSurface, ResolvedSurface {
+    var measurementKey: AnyHashable? { 0 }
+
+    func layoutPreference(vertical: Bool) -> LayoutPreference { .flexible() }
+
+    func measure(_ context: SurfaceMeasureContext, memo: inout SurfaceLayoutMemo) -> WidgetSize {
+        WidgetSize(width: 0, height: 0)
+    }
+
+    func place(in context: SurfacePlacementContext, state: inout SurfaceState, memo: inout SurfaceLayoutMemo) -> any ResolvedSurface { self }
+
+    func draw(in canvas: inout Canvas, context: ElementPaintContext) {}
 }

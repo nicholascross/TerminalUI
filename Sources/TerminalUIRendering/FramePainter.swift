@@ -1,15 +1,11 @@
 import TerminalUICore
 import TerminalUIInteraction
 import TerminalUILayoutEngine
-import TerminalUIText
 
 /// Paints a single frame using the resolved child placements and drawing scopes.
 struct FramePainter {
-    let states: WidgetStateStore
     let tree: ElementTree
-    let metrics: TextMetrics
     let placement: FramePlacement
-    let painters: BuiltInPainters
     let panelResizingEnabled: Bool
     let backdropFaintEnabled: Bool
     let statistics: RenderingStatistics
@@ -17,7 +13,7 @@ struct FramePainter {
 
     func paint(_ root: LayoutNode, canvas: inout Canvas, repaintPath: ArraySlice<LayoutNode>?) {
         let bounds = MouseRect(column: 0, row: 0, width: canvas.width, height: canvas.height)
-        let scope = PaintScope(clip: bounds, repaintPath: repaintPath)
+        let scope = PaintScope(clip: bounds, blankStyle: environment.theme.normal, repaintPath: repaintPath)
         paint(root, in: bounds, canvas: &canvas, scope: scope)
     }
 
@@ -33,9 +29,13 @@ struct FramePainter {
         node.mouse = nil
         guard element.isVisible, width > 0, height > 0 else { return }
         statistics.metrics.paints += 1
-        if !scope.descendsToRepaintTarget, element.styleOverride.background != nil {
+        let descendantStyle = inherited.merging(element.styleOverride)
+        let paintsBackground = element.styleOverride.background != nil
+        let blankStyle = paintsBackground ? descendantStyle.applying(to: theme.normal) : scope.blankStyle
+        let restoresDamage = scope.repaintPath?.count == 1 && (node.customPlacements != nil || element.container == nil)
+        if !scope.descendsToRepaintTarget, paintsBackground || restoresDamage {
             canvas.fill(x: rect.column, y: rect.row, width: width, height: height,
-                        style: inherited.merging(element.styleOverride).applying(to: theme.normal))
+                        style: blankStyle)
         }
         let content = rect.inset(by: element.insets)
         guard content.width > 0, content.height > 0 else { return }
@@ -46,10 +46,10 @@ struct FramePainter {
         let intersectsViewport = content.row < canvas.visibleRows.upperBound && content.row + content.height > canvas.visibleRows.lowerBound
         guard intersectsViewport || placement.containsTarget(node) else { return }
         let context = ElementPaintContext(element: element, theme: theme, inherited: inherited, active: active,
-                                          focusedID: focusedID, content: content, bounds: bounds,
-                                          manuallyScrolled: states.manuallyScrolled)
+                                          focusedID: focusedID, content: content,
+                                          selectionOwner: active && placement.tracksTextSource(for: element) ? ObjectIdentifier(node) : nil)
         let children = scope.childScope(
-            clip: clip, style: inherited.merging(element.styleOverride), enabled: active,
+            clip: clip, style: descendantStyle, enabled: active, blankStyle: blankStyle,
         )
         switch element.kind {
         case .component: preconditionFailure("Resolve components with ComponentApplication before rendering")
@@ -67,9 +67,13 @@ struct FramePainter {
         _ container: ElementContainer, node: LayoutNode, context: ElementPaintContext, children: PaintScope,
         targeted: Bool, canvas: inout Canvas,
     ) {
-        if let background = container.decoration {
-            UIEvaluationPhase.perform("painting") { painters.custom.draw(background, context: context, canvas: &canvas) }
+        let decoration = container.decoration
+        let drawing = decoration.map { _ in
+            ElementContainer.DecorationContext(drawing: context,
+                                               containsFocus: tree.containsFocus(node.element, id: environment.focusedID),
+                                               repaintingDescendant: children.repaintPath != nil)
         }
+        if let decoration, let drawing { decoration.draw(drawing, &canvas) }
         if let viewport = container.viewport {
             paintViewport(viewport, layout: container.layout, node: node, context: context, scope: children,
                           canvas: &canvas)
@@ -77,6 +81,7 @@ struct FramePainter {
             paintContent(container.layout, node: node, context: context, children: children,
                          targeted: targeted, canvas: &canvas)
         }
+        if let drawing { decoration?.finish?(drawing, &canvas) }
     }
 
     private func paintContent(
@@ -84,17 +89,19 @@ struct FramePainter {
         targeted: Bool, canvas: inout Canvas,
     ) {
         let placed = placement.content(layout, of: node, size: context.content.size)
+        if case let .custom(strategy) = layout, (strategy as? any ContainerLayout)?.hasOrderedDisjointPlacements != true {
+            node.customPlacements = placed.children
+        }
         let repaintTarget = children.repaintPath?.first
         for child in placed.unplaced where repaintTarget == nil || child === repaintTarget { child.mouse = nil }
         switch layout {
-        case let .frame(title):
-            paintFrame(title: title, placement: placed, context: context, children: children, canvas: &canvas)
         case .overlay:
             paintOverlay(placed, context: context, children: children, targeted: targeted, canvas: &canvas)
         default:
             for child in placed.children { paint(child, context: context, scope: children, canvas: &canvas) }
             if panelResizingEnabled, context.active, let resize = placed.resize {
-                paintResizeHandles(node, allocation: resize, context: context, scope: children, canvas: &canvas)
+                paintResizeHandles(node, children: placed.resizeChildren, allocation: resize,
+                                   context: context, scope: children, canvas: &canvas)
             }
         }
     }
@@ -102,61 +109,6 @@ struct FramePainter {
     private func paint(_ child: ChildPlacement, context: ElementPaintContext, scope: PaintScope, canvas: inout Canvas) {
         let rect = child.rect.translated(column: context.originX, row: context.originY)
         paint(child.node, in: rect, canvas: &canvas, scope: scope)
-    }
-
-    private func paintFrame(
-        title: String, placement: ContentPlacement, context: ElementPaintContext, children: PaintScope,
-        canvas: inout Canvas,
-    ) {
-        let element = context.element, theme = context.theme, focusedID = context.focusedID
-        let originX = context.originX, originY = context.originY
-        let contentWidth = context.contentWidth, contentHeight = context.contentHeight
-        func write(_ text: String, _ row: Int, _ column: Int = 0, style: TextStyle) {
-            context.write(text, row: row, column: column, style: style, canvas: &canvas)
-        }
-        let borderRole: TextRole = element.modalID == nil ? .border : .dialog
-        let panelFocused = tree.containsFocus(element, id: focusedID)
-        let borderStyle = context.resolved(borderRole, state: panelFocused ? .activeBorder : nil)
-        let horizontal = String(repeating: theme.borders.horizontal, count: max(0, contentWidth - 2))
-        // A scroll repaint reuses the title and tabs from the previous frame.
-        if children.repaintPath == nil {
-            write(theme.borders.topLeft + horizontal + (contentWidth > 1 ? theme.borders.topRight : ""), 0, style: borderStyle)
-            let marker = panelFocused ? ">" : " "
-            if let titleWidth = placement.titleWidth, let header = placement.children.first {
-                if titleWidth > 0 {
-                    write(marker + metrics.truncate(title, width: titleWidth) + " ", 0, 1, style: context.resolved(.heading))
-                }
-                paint(header, context: context, scope: children, canvas: &canvas)
-            } else if contentWidth > 4 {
-                canvas.write(marker + title + " ", x: originX + 1, y: originY, style: context.resolved(.heading), clipWidth: contentWidth - 2)
-            }
-        }
-        if contentHeight > 1 {
-            write(
-                theme.borders.bottomLeft + horizontal + (contentWidth > 1 ? theme.borders.bottomRight : ""),
-                contentHeight - 1,
-                style: borderStyle,
-            )
-        }
-        if contentHeight > 2 {
-            for line in 1 ..< (contentHeight - 1) {
-                write(theme.borders.vertical, line, style: borderStyle)
-                if contentWidth > 1 { write(theme.borders.vertical, line, contentWidth - 1, style: borderStyle) }
-            }
-            if contentWidth > 2, let body = placement.children.last {
-                paint(body, context: context, scope: children, canvas: &canvas)
-            }
-            // A stroke spanning the interior meets both sides of the outline.
-            if contentWidth > 2 {
-                let interior = (originX + 1) ..< (originX + contentWidth - 1)
-                for line in 1 ..< (contentHeight - 1)
-                    where canvas.hasHorizontalStroke(columns: interior, row: originY + line) {
-                    let style = canvas.cell(atX: originX + 1, y: originY + line)?.style ?? context.resolved(borderRole)
-                    write(theme.borders.leftJoin, line, style: style)
-                    write(theme.borders.rightJoin, line, contentWidth - 1, style: style)
-                }
-            }
-        }
     }
 
     private func paintOverlay(
@@ -172,45 +124,30 @@ struct FramePainter {
         }
         let complete = children.repaintingSubtree()
         paint(base, context: context, scope: complete, canvas: &canvas)
-        if placement.backdrop == .dimmed {
-            canvas.dimBackdrop(x: rect.column, y: rect.row, width: rect.width, height: rect.height, faintEnabled: backdropFaintEnabled)
-        }
+        placement.backdrop?(&canvas, rect, backdropFaintEnabled)
         let box = top.rect.translated(column: rect.column, row: rect.row)
         canvas.fill(x: box.column, y: box.row, width: box.width, height: box.height, style: style)
         paint(top, context: context, scope: complete, canvas: &canvas)
     }
 
     private func paintResizeHandles(
-        _ node: LayoutNode, allocation: StackResizeAllocation, context: ElementPaintContext, scope: PaintScope, canvas: inout Canvas,
+        _ node: LayoutNode, children: [LayoutNode], allocation: StackResizeAllocation, context: ElementPaintContext,
+        scope: PaintScope, canvas: inout Canvas,
     ) {
-        let style = context.resolved(.accent), glyph = context.theme.borders.cross
-        let children = node.children.filter(\.element.isVisible)
-        let handles = children.enumerated().compactMap { index, child -> PanelResizeHandle? in
-            guard let range = allocation.travel(for: index), range.lowerBound < range.upperBound,
-                  let panel = child.resizablePanel, let edge = panel.element.panelResize?.edge,
-                  let geometry = panel.mouse, geometry.enabled, let clip = child.mouse?.clip else { return nil }
-            let bounds = geometry.bounds
-            let border: MouseRect
-            if edge.vertical {
-                guard bounds.width > 1, bounds.height > 1 else { return nil }
-                let row = edge.isEnd ? bounds.row + bounds.height - 1 : bounds.row
-                border = MouseRect(column: bounds.column, row: row, width: bounds.width, height: 1)
-            } else {
-                guard bounds.width > 1, bounds.height > 2 else { return nil }
-                let column = edge.isEnd ? bounds.column + bounds.width - 1 : bounds.column
-                border = MouseRect(column: column, row: bounds.row + 1, width: 1, height: bounds.height - 2)
-            }
-            let hit = border.intersecting(geometry.clip).intersecting(clip)
+        let handles = children.enumerated().compactMap { index, child -> PlacedResizeHandle? in
+            guard let travel = allocation.travel(for: index), travel.lowerBound < travel.upperBound,
+                  let target = child.resizableChild, let handle = target.element.layoutResizeHandle,
+                  let geometry = target.mouse, geometry.enabled, let clip = child.mouse?.clip,
+                  let local = handle.bounds(geometry.bounds.size) else { return nil }
+            let bounds = local.translated(column: geometry.bounds.column, row: geometry.bounds.row)
+            let hit = bounds.intersecting(geometry.clip).intersecting(clip)
             guard hit.width > 0, hit.height > 0 else { return nil }
-            if panel.element.showsPanelResizeHandle {
-                let column = edge == .top ? hit.column + hit.width - 1 : hit.column + hit.width / 2
-                let row = hit.row + hit.height / 2
-                let canvasColumn = column - scope.columnOffset, canvasRow = row - scope.rowOffset
-                var markerStyle = panel.element.styleOverride.applying(to: style)
-                if let cell = canvas.cell(atX: canvasColumn, y: canvasRow) { markerStyle.background = cell.style.background }
-                canvas.write(glyph, x: canvasColumn, y: canvasRow, style: markerStyle, clipWidth: 1)
+            if let draw = handle.draw {
+                let rect = hit.translated(column: -scope.columnOffset, row: -scope.rowOffset)
+                let style = target.element.styleOverride.applying(to: context.resolved(.accent))
+                draw(rect, context.theme, style, &canvas)
             }
-            return PanelResizeHandle(index: index, panel: panel, bounds: hit)
+            return PlacedResizeHandle(index: index, target: target, bounds: hit)
         }
         if !handles.isEmpty { node.mouse?.resize = StackResizeGeometry(allocation: allocation, handles: handles) }
     }
@@ -224,38 +161,17 @@ private extension FramePainter {
         let originX = context.originX, originY = context.originY
         let placed = placement.viewport(viewport, layout: layout, of: node, size: context.content.size)
         let width = placed.content.width, height = context.contentHeight
-        let offset = placed.offset, limit = placed.limit
+        let offset = placed.scroll.offset
         let childScope = scope.viewport(column: originX, row: originY - offset)
         var inner = Canvas(width: width, height: placed.content.height, viewport: offset ..< (offset + height))
         inner.fill(x: 0, y: offset, width: width, height: height, style: context.resolved(.normal))
-        paintContent(layout, node: node, context: context.placingContent(in: placed.content, scope: childScope),
+        paintContent(layout, node: node, context: context.placingContent(in: placed.content),
                      children: childScope, targeted: false, canvas: &inner)
-        var state = states[viewport.stateKey]
-        state.viewport.height = height
-        state.viewport.limit = limit
-        state.viewport.offset = offset
-        states[viewport.stateKey] = state
+        placement.rememberViewport(placed, for: viewport)
         canvas.composite(inner, x: originX, y: originY)
-        if width < context.contentWidth { paintScrollbar(context, offset: offset, limit: limit, canvas: &canvas) }
-    }
-
-    func paintScrollbar(_ context: ElementPaintContext, offset: Int, limit: Int, canvas: inout Canvas) {
-        let column = context.originX + context.contentWidth - 1
-        let height = context.contentHeight
-        guard limit > 0 else {
-            canvas.fill(x: column, y: context.originY, width: 1, height: height, style: context.resolved(.normal))
-            return
-        }
-        let thumbHeight = max(1, height * height / (height + limit))
-        let thumbStart = context.originY + (offset * (height - thumbHeight) + limit / 2) / limit
-        let thumb = thumbStart ..< thumbStart + thumbHeight
-        let rows = (context.originY ..< context.originY + height).clamped(to: canvas.visibleRows)
-        let trackStyle = context.resolved(.muted), thumbStyle = context.resolved(.accent)
-        let borders = context.theme.borders
-        for row in rows {
-            let onThumb = thumb.contains(row)
-            canvas.write(onThumb ? borders.scrollbarThumb : borders.vertical, x: column, y: row,
-                         style: onThumb ? thumbStyle : trackStyle, clipWidth: 1)
+        if width < context.contentWidth, let decoration = viewport.decoration {
+            let gutter = MouseRect(column: originX + width, row: originY, width: context.contentWidth - width, height: height)
+            decoration.draw(placed.scroll, context.placingContent(in: gutter), &canvas)
         }
     }
 }

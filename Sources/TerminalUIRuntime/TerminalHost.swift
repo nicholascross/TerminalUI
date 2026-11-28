@@ -259,10 +259,10 @@ public final class TerminalHost {
         case let .mouse(mouse):
             guard configuration.mouseEnabled, let size = inputSize, size.columns > 0, size.rows > 0 else { return }
             _ = currentView(source)
-            // Resolve effects and geometry before the next pointer event in the same input read.
+            // Route each report against the effects of earlier events in the batch while output remains pending.
             engine.prepareMouseInput(width: size.columns, height: size.rows)
-            let result = engine.handleMouseEvent(mouse, copySelection: copySelection) { callback, size in
-                callback(size)
+            let result = engine.handleMouseEvent(mouse, copySelection: copySelection) { callback in
+                callback()
                 invalidate()
             }
             publishFocus(to: source)

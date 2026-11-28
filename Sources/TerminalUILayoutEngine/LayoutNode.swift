@@ -1,18 +1,39 @@
 import TerminalUICore
-import TerminalUIText
+
+/// An assigned rectangle in the parent's content coordinates.
+package struct ChildPlacement {
+    package let node: LayoutNode
+    package let rect: MouseRect
+
+    package init(node: LayoutNode, rect: MouseRect) {
+        self.node = node
+        self.rect = rect
+    }
+}
+
+package enum RepaintTarget: Equatable {
+    case node(LayoutNode)
+    case state(WidgetStateKey)
+
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        switch (lhs, rhs) {
+        case let (.node(left), .node(right)): left === right
+        case let (.state(left), .state(right)): left == right
+        default: false
+        }
+    }
+}
 
 /// Retains intrinsic measurements while a rebuilt element tree has the same layout inputs.
 /// Custom widgets are measured anew when the tree is rebuilt because their state and theme can affect size.
 package final class LayoutNode {
-    package var panelHeader: LayoutNode? {
-        if element.container?.header != nil { return children.first }
-        return nil
-    }
     package private(set) var element: Element
     package private(set) var children: [LayoutNode]
-    package weak var textLayout: TextLayoutCache.Entry?
+    package var surfaceMemo = SurfaceLayoutMemo()
     package var mouse: MouseGeometry?
-    package var panelResizeAllocation: StackResizeAllocation?
+    /// Only custom layouts can omit or reorder children independently of the declared tree.
+    package var customPlacements: [ChildPlacement]?
+    package var resizeAllocation: StackResizeAllocation?
     package let statistics: RenderingStatistics
     private var measurements: [Int: WidgetSize] = [:]
     private var proposals: [LayoutProposal: WidgetSize] = [:]
@@ -32,8 +53,9 @@ package final class LayoutNode {
            case let .boundary(new, _) = next.kind, old == new { return false }
         statistics.metrics.reconciliations += 1
         mouse = nil
+        customPlacements = nil
         var changed = !hasSameMeasurement(as: next)
-        if changed { textLayout = nil }
+        if changed { surfaceMemo = SurfaceLayoutMemo() }
         let nextChildren = next.children
         var keyed: [String: LayoutNode] = [:]
         for child in children {
@@ -110,12 +132,28 @@ package final class LayoutNode {
         proposals[proposal] = size
     }
 
-    /// Repaint enclosing scroll views and overlays together so clipping and compositing stay intact.
-    package func repaintPath(toScroll id: String) -> [LayoutNode]? {
-        guard element.isVisible else { return nil }
-        if element.viewportID == id { return [self] }
+    /// Recompose enclosing surfaces and overlapping placements with the damaged child.
+    package func repaintPath(to target: RepaintTarget) -> [LayoutNode]? {
+        guard mouse != nil else { return nil }
+        let matches = switch target {
+        case let .node(node): node === self
+        case let .state(key): key == element.stateKey
+        }
+        if matches { return [self] }
+        if let placements = customPlacements {
+            for (index, child) in placements.enumerated() {
+                guard let path = child.node.repaintPath(to: target) else { continue }
+                let overlaps = placements.indices.contains { sibling in
+                    guard sibling != index else { return false }
+                    let intersection = child.rect.intersecting(placements[sibling].rect)
+                    return intersection.width > 0 && intersection.height > 0
+                }
+                return overlaps || element.container?.repaintAsUnit == true ? [self] : [self] + path
+            }
+            return nil
+        }
         for child in children {
-            guard let path = child.repaintPath(toScroll: id) else { continue }
+            guard let path = child.repaintPath(to: target) else { continue }
             return element.container?.repaintAsUnit == true ? [self] : [self] + path
         }
         return nil
@@ -124,35 +162,26 @@ package final class LayoutNode {
     private func hasSameMeasurement(as next: Element) -> Bool {
         guard element.isVisible == next.isVisible, element.isEnabled == next.isEnabled,
               element.widthRule == next.widthRule, element.heightRule == next.heightRule,
-              element.insets == next.insets,
+              element.insets == next.insets, element.isSpacer == next.isSpacer,
               element.layoutWidth == next.layoutWidth, element.layoutHeight == next.layoutHeight,
-              element.panelResize == next.panelResize,
+              element.layoutResize == next.layoutResize,
               element.hasExplicitWidth == next.hasExplicitWidth, element.hasExplicitHeight == next.hasExplicitHeight else { return false }
         switch (element.kind, next.kind) {
-        case let (.text(old), .text(new)):
-            return element.wrapsParagraph == next.wrapsParagraph && old.hasSameLayout(as: new)
-        case let (.button(old, _), .button(new, _)): return old == new
-        case let (.field(_, old, oldPlaceholder, oldMultiline), .field(_, new, newPlaceholder, newMultiline)):
-            return old == new && oldPlaceholder == newPlaceholder && oldMultiline == newMultiline
-        case let (.list(_, old, _), .list(_, new, _)):
-            return element.listAxis == next.listAxis && element.listPrefixWidth == next.listPrefixWidth
-                && element.listLineLimit == next.listLineLimit && element.listRowSpacing == next.listRowSpacing
-                && old.count == new.count && zip(old, new).allSatisfy { $0.displayTitle == $1.displayTitle }
-        case let (.table(_, _, old, _, oldBorder), .table(_, _, new, _, newBorder)):
-            return old.count == new.count && oldBorder == newBorder
+        case let (.surface(old), .surface(new)):
+            guard type(of: old.content) == type(of: new.content), let key = old.content.measurementKey else { return false }
+            return key == new.content.measurementKey
         case (.boundary, .boundary): return true
         case let (.container(old), .container(new)):
-            guard old.viewport?.showsScrollbar == new.viewport?.showsScrollbar else { return false }
+            guard old.viewport?.decoration?.width == new.viewport?.decoration?.width,
+                  old.decorationInsets == new.decorationInsets else { return false }
             switch (old.layout, new.layout) {
             case (.fill, .fill): return true
-            case let (.stack(oldAxis, oldSpacing), .stack(newAxis, newSpacing)):
-                return oldAxis == newAxis && oldSpacing == newSpacing
-            case let (.frame(oldTitle), .frame(newTitle)):
-                return oldTitle == newTitle || old.header == nil && new.header == nil
+            case let (.custom(old), .custom(new)):
+                guard type(of: old) == type(of: new), let key = (old as? any ContainerLayout)?.measurementKey else { return false }
+                return key == (new as? any ContainerLayout)?.measurementKey
             case (.overlay, .overlay): return true
             default: return false
             }
-        case (.spacer, .spacer), (.divider, .divider): return true
         default: return false
         }
     }

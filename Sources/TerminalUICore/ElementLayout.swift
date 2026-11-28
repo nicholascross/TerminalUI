@@ -20,20 +20,34 @@ public enum LayoutPreference: Equatable, Sendable {
 
 /// A child of a layout. Measurements are valid only during the current synchronous layout call.
 public struct LayoutSubview {
-    public let width: LayoutPreference
-    public let height: LayoutPreference
+    public var width: LayoutPreference { preferences?(false) ?? fixedWidth }
+    public var height: LayoutPreference { preferences?(true) ?? fixedHeight }
     public let isSpacer: Bool
+    private let fixedWidth: LayoutPreference
+    private let fixedHeight: LayoutPreference
+    private let preferences: ((Bool) -> LayoutPreference)?
     private let measure: (LayoutProposal) -> WidgetSize
+    private let measureAtWidth: ((Int) -> WidgetSize)?
 
     public init(width: LayoutPreference, height: LayoutPreference, isSpacer: Bool = false,
                 measure: @escaping (LayoutProposal) -> WidgetSize) {
-        self.width = width
-        self.height = height
+        self.init(width: width, height: height, isSpacer: isSpacer, measureAtWidth: nil, measure: measure)
+    }
+
+    package init(width: LayoutPreference, height: LayoutPreference, isSpacer: Bool, measureAtWidth: ((Int) -> WidgetSize)?,
+                 preferences: ((Bool) -> LayoutPreference)? = nil, measure: @escaping (LayoutProposal) -> WidgetSize) {
+        fixedWidth = width
+        fixedHeight = height
+        self.preferences = preferences
         self.isSpacer = isSpacer
         self.measure = measure
+        self.measureAtWidth = measureAtWidth
     }
 
     public func sizeThatFits(_ proposal: LayoutProposal) -> WidgetSize { measure(proposal) }
+
+    /// Measure with the raw element sizing rules used by width-based parents.
+    package func sizeThatFits(width: Int) -> WidgetSize { measureAtWidth?(width) ?? measure(LayoutProposal(width: width)) }
 }
 
 /// Placement of a visible child by index, relative to the container's content origin.
@@ -52,6 +66,7 @@ public struct LayoutPlacement: Equatable, Sendable {
 }
 
 /// A pure layout strategy for ordinary elements. The engine owns drawing and interaction.
+/// Children are composed in placement order. In overlapping regions, later placements take pointer precedence.
 /// Implementations must not retain subviews or change application state during measurement/placement.
 public protocol ElementLayout {
     func sizing(subviews: [LayoutSubview]) -> (width: LayoutPreference, height: LayoutPreference)
@@ -67,11 +82,36 @@ public extension ElementLayout {
     }
 }
 
+/// Lets a layout preserve declared child slots and define how its sizing participates in raw and negotiated parents.
+package protocol ContainerLayout: ElementLayout {
+    var preservesChildSlots: Bool { get }
+    /// A width-based layout can opt into negotiation only when a resize plan is active.
+    var usesRawChildSizing: Bool { get }
+    /// Ordered, disjoint placements need no extra paint-order walk or overlap check.
+    var hasOrderedDisjointPlacements: Bool { get }
+    var measurementKey: AnyHashable? { get }
+    func sizeThatFits(width: Int, subviews: [LayoutSubview]) -> WidgetSize
+    func sizing(subviews: [LayoutSubview], insets: Insets) -> (width: LayoutPreference, height: LayoutPreference)
+}
+
+package extension ContainerLayout {
+    var preservesChildSlots: Bool { false }
+    var usesRawChildSizing: Bool { false }
+    var hasOrderedDisjointPlacements: Bool { false }
+    var measurementKey: AnyHashable? { nil }
+    func sizeThatFits(width: Int, subviews: [LayoutSubview]) -> WidgetSize {
+        sizeThatFits(LayoutProposal(width: width), subviews: subviews)
+    }
+    func sizing(subviews: [LayoutSubview], insets: Insets) -> (width: LayoutPreference, height: LayoutPreference) {
+        sizing(subviews: subviews)
+    }
+}
+
 /// A layout can opt into the engine's resize capture by returning a shared plan and allocation.
 package protocol ResizableElementLayout: ElementLayout {
     var resizeAxis: StackLayout.Axis { get }
     func planResize(
         _ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?,
-        panels: [Int: StackPanelResize], previous: StackResizeAllocation?,
+        panels: [Int: StackChildResize], previous: StackResizeAllocation?,
     ) -> (size: WidgetSize, placements: [LayoutPlacement], resize: StackResizeAllocation?)
 }

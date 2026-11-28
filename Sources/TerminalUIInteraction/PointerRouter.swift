@@ -1,7 +1,6 @@
 import Foundation
 import TerminalUICore
 import TerminalUILayoutEngine
-import TerminalUIText
 
 /// Owns pointer press identity and routes only against a live geometry view.
 package final class PointerRouter {
@@ -26,16 +25,41 @@ package final class PointerRouter {
     }
 
     private struct ScrollStep {
-        let id: String
+        let node: LayoutNode
         let state: WidgetStateKey
         let offset: Int
     }
 
-    private struct PanelDrag {
+    private struct PressTarget: Equatable {
+        enum Kind: Equatable {
+            case custom(ObjectIdentifier), surface(WidgetStateKey)
+        }
+
+        let control: String
+        let kind: Kind
+        let item: String?
+        let modal: String?
+
+        init?(_ element: Element, item: String?, hit: SurfaceHit?, modal: String?) {
+            guard let control = element.controlID else { return nil }
+            switch element.kind {
+            case let .surface(surface) where hit?.matchesRelease == true:
+                guard let key = surface.identity else { return nil }
+                kind = .surface(key)
+            case let .custom(widget) where item != nil: kind = .custom(ObjectIdentifier(type(of: widget)))
+            default: return nil
+            }
+            self.control = control
+            self.item = item
+            self.modal = modal
+        }
+    }
+
+    private struct ResizeDrag {
         let node: LayoutNode
         let bounds: MouseRect
         let index: Int
-        let resize: PanelResize
+        let resize: LayoutResize
         let initial: StackResizeAllocation
         let previous: StackResizeAllocation?
         let start: Int
@@ -47,37 +71,35 @@ package final class PointerRouter {
     private let states: WidgetStateStore
     private let focus: FocusManager
     private let tree: ElementTree
-    private let coordinates: EditorCoordinates
     private var size: WidgetSize?
-    private var pressedMouseTarget: (control: String, item: String?, modal: String?)?
+    private var pressedMouseTarget: PressTarget?
     private var drag: Drag?
     private var selectionTarget: SelectionTarget?
-    private var panelDrag: PanelDrag?
+    private var resizeDrag: ResizeDrag?
     package private(set) var textSelection: SelectableCell?
 
-    package init(states: WidgetStateStore, focus: FocusManager, tree: ElementTree, coordinates: EditorCoordinates) {
+    package init(states: WidgetStateStore, focus: FocusManager, tree: ElementTree) {
         self.states = states
         self.focus = focus
         self.tree = tree
-        self.coordinates = coordinates
     }
 
     @discardableResult
     package func cancelPress(preservingSelection: Bool = false) -> LayoutNode? {
         pressedMouseTarget = nil
         if !preservingSelection { clearSelection() }
-        return cancelPanelDrag()
+        return cancelResizeDrag()
     }
 
-    package var isResizingPanel: Bool { panelDrag != nil }
+    package var hasResizeCapture: Bool { resizeDrag != nil }
 
     @discardableResult
-    private func cancelPanelDrag() -> LayoutNode? {
-        guard let panelDrag else { return nil }
-        self.panelDrag = nil
-        guard panelDrag.lastSize != panelDrag.startSize else { return nil }
-        panelDrag.node.panelResizeAllocation = panelDrag.previous
-        return panelDrag.node
+    private func cancelResizeDrag() -> LayoutNode? {
+        guard let resizeDrag else { return nil }
+        self.resizeDrag = nil
+        guard resizeDrag.lastSize != resizeDrag.startSize else { return nil }
+        resizeDrag.node.resizeAllocation = resizeDrag.previous
+        return resizeDrag.node
     }
 
     private func clearSelection() {
@@ -126,25 +148,24 @@ package final class PointerRouter {
         return restored
     }
 
-    /// Clear a captured drag if its panel, parent or live geometry changed during a repaint.
-    package func validatePanelDrag(in geometry: RenderedGeometry?) -> LayoutNode? {
-        guard let panelDrag else { return nil }
-        if let root = geometry?.root, panelTarget(for: panelDrag, in: root) != nil { return nil }
-        return cancelPanelDrag()
+    /// Clear a drag if its resize target or layout allocation changed during a repaint.
+    package func validateResizeDrag(in geometry: InputGeometry?) -> LayoutNode? {
+        guard let resizeDrag else { return nil }
+        if let root = geometry?.root, resizeTarget(for: resizeDrag, in: root) != nil { return nil }
+        return cancelResizeDrag()
     }
 
-    /// Routes mouse input against the current rendered tree. Render again after geometry-changing input.
-    /// Without current geometry, input is ignored. Mouse focus and actions follow the same modal rules as keys.
-    package func handle(_ mouse: MouseEvent, geometry: RenderedGeometry?, theme: Theme) -> InteractionOutcome {
+    /// Routes mouse input against the current resolved geometry and modal scope.
+    package func handle(_ mouse: MouseEvent, geometry: InputGeometry?, theme: Theme) -> InteractionOutcome {
         guard let geometry, let root = geometry.root else {
-            return cancelPress().map { .panelResize($0, nil) } ?? .unchanged
+            return cancelPress().map { .invalidateLayout($0, onCommit: nil) } ?? .unchanged
         }
-        if let panelDrag {
+        if let resizeDrag {
             if mouse.kind == .press {
-                if let restored = cancelPanelDrag() { return .panelResize(restored, nil) }
+                if let restored = cancelResizeDrag() { return .invalidateLayout(restored, onCommit: nil) }
             } else {
                 guard mouse.button == .primary, mouse.kind == .drag || mouse.kind == .release else { return .unchanged }
-                return updatePanelDrag(panelDrag, at: mouse, in: root)
+                return updateResizeDrag(resizeDrag, at: mouse, in: root)
             }
         }
         let wheel = mouse.kind == .scrollUp || mouse.kind == .scrollDown
@@ -179,7 +200,7 @@ package final class PointerRouter {
             if mouse.kind == .press { pressedMouseTarget = nil }
             return .unchanged
         }
-        if mouse.kind == .press, !mouse.shift, !mouse.alt, !mouse.control, beginPanelDrag(at: mouse, on: path, theme: theme) {
+        if mouse.kind == .press, !mouse.shift, !mouse.alt, !mouse.control, beginResizeDrag(at: mouse, on: path, theme: theme) {
             return .unchanged
         }
         if mouse.kind == .press, !mouse.shift, !mouse.alt, !mouse.control,
@@ -195,79 +216,81 @@ package final class PointerRouter {
             pressedMouseTarget = nil
             return .unchanged
         }
-        let item = mouseItem(target, at: mouse, theme: theme)
+        let hit = surfaceHit(target, at: mouse)
+        let item = hit?.id ?? customItem(target, at: mouse, theme: theme)
+        let currentTarget = PressTarget(target.element, item: item, hit: hit, modal: activeModal)
         if mouse.kind == .release {
             let pressed = pressedMouseTarget
             pressedMouseTarget = nil
-            guard let pressed, pressed.control == target.element.controlID, pressed.item == item,
-                  pressed.modal == activeModal else { return .unchanged }
-            return releaseMouse(mouse, on: target, item: item, theme: theme)
+            guard let pressed, pressed == currentTarget else { return .unchanged }
+            return releaseMouse(mouse, on: target, item: item, hit: hit, theme: theme)
         }
-        if case .custom = target.element.kind, item == nil {
-            pressedMouseTarget = nil
-        } else {
-            pressedMouseTarget = target.element.controlID.map { ($0, item, activeModal) }
-        }
+        pressedMouseTarget = currentTarget
         states.resumeAutomaticVisibility()
-        if let panel = path.dropLast().last, panel.panelHeader === target, item != nil, let id = target.element.controlID {
-            focus.focusPanelAfterSelection(id, keepCurrentFocus: tree.containsFocus(panel.element, id: focus.focusedID))
+        if let group = path.dropLast().last, let policy = group.element.focusDelegation, policy.requestsFocusOnPress,
+           group.children.indices.contains(policy.childIndex), group.children[policy.childIndex] === target,
+           item != nil, let id = target.element.controlID {
+            focus.focusGroupAfterUpdate(id, keepCurrentFocus: tree.containsFocus(group.element, id: focus.focusedID))
         }
-        return pressMouse(mouse, on: target, item: item, theme: theme)
+        return pressMouse(mouse, on: target, item: item, hit: hit, theme: theme)
     }
 
-    private func beginPanelDrag(at mouse: MouseEvent, on path: [LayoutNode], theme: Theme) -> Bool {
+    private func beginResizeDrag(at mouse: MouseEvent, on path: [LayoutNode], theme: Theme) -> Bool {
         for node in path.reversed() {
             guard let geometry = node.mouse, let resize = geometry.resize,
                   let handle = resize.handles.first(where: { handle in
-                      handle.bounds.contains(mouse) && path.contains { $0 === handle.panel }
-                  }), let panel = handle.panel.element.panelResize else { continue }
-            if panel.edge == .top, let tabStrip = handle.panel.panelHeader, path.last === tabStrip,
-               mouseItem(tabStrip, at: mouse, theme: theme) != nil { continue }
-            panelDrag = PanelDrag(node: node, bounds: geometry.bounds, index: handle.index, resize: panel,
-                                  initial: resize.allocation, previous: node.panelResizeAllocation,
-                                  start: resizeCoordinate(mouse, edge: panel.edge), lastSize: resize.allocation.sizes[handle.index])
+                      handle.bounds.contains(mouse) && path.contains { $0 === handle.target }
+                  }), let request = handle.target.element.layoutResize else { continue }
+            if handle.target.element.layoutResizeHandle?.prefersDescendantTargets == true,
+               let descendant = path.last, descendant !== handle.target,
+               (surfaceHit(descendant, at: mouse) != nil || customItem(descendant, at: mouse, theme: theme) != nil) { continue }
+            resizeDrag = ResizeDrag(node: node, bounds: geometry.bounds, index: handle.index, resize: request,
+                                  initial: resize.allocation, previous: node.resizeAllocation,
+                                  start: resizeCoordinate(mouse, edge: request.edge), lastSize: resize.allocation.sizes[handle.index])
             pressedMouseTarget = nil
             return true
         }
         return false
     }
 
-    private func panelTarget(for drag: PanelDrag, in root: LayoutNode) -> LayoutNode? {
+    private func resizeTarget(for drag: ResizeDrag, in root: LayoutNode) -> LayoutNode? {
         let vertical = drag.resize.edge.vertical
         guard let geometry = drag.node.mouse,
               vertical ? (geometry.bounds.row, geometry.bounds.height) == (drag.bounds.row, drag.bounds.height)
                   : (geometry.bounds.column, geometry.bounds.width) == (drag.bounds.column, drag.bounds.width),
               let resize = geometry.resize,
               resize.allocation.contract == drag.initial.contract,
-              let handle = resize.handles.first(where: { $0.index == drag.index && $0.panel.element.panelResize == drag.resize }) else { return nil }
+              let handle = resize.handles.first(where: { $0.index == drag.index && $0.target.element.layoutResize == drag.resize }) else { return nil }
         let position = MouseEvent(.press, column: handle.bounds.column, row: handle.bounds.row)
         let path = mousePath(root, at: position)
-        guard path.contains(where: { $0 === drag.node }), path.contains(where: { $0 === handle.panel }),
+        guard path.contains(where: { $0 === drag.node }), path.contains(where: { $0 === handle.target }),
               canHit(path, modal: mouseModalID(root.element)) else { return nil }
-        return handle.panel
+        return handle.target
     }
 
-    private func updatePanelDrag(_ drag: PanelDrag, at mouse: MouseEvent, in root: LayoutNode) -> InteractionOutcome {
-        guard let target = panelTarget(for: drag, in: root) else {
-            return cancelPanelDrag().map { .panelResize($0, nil) } ?? .unchanged
+    private func updateResizeDrag(_ drag: ResizeDrag, at mouse: MouseEvent, in root: LayoutNode) -> InteractionOutcome {
+        guard let target = resizeTarget(for: drag, in: root) else {
+            return cancelResizeDrag().map { .invalidateLayout($0, onCommit: nil) } ?? .unchanged
         }
         let displacement = resizeCoordinate(mouse, edge: drag.resize.edge) - drag.start
         let requested = drag.startSize + (drag.resize.edge.isEnd ? displacement : -displacement)
         var allocation = drag.initial
         allocation.resize(drag.index, to: requested)
         let size = allocation.sizes[drag.index]
-        if mouse.kind == .release { panelDrag = nil }
+        if mouse.kind == .release { resizeDrag = nil }
         if mouse.kind == .release, size != drag.startSize {
-            states[drag.resize.stateKey].panelSize = size
+            states[drag.resize.stateKey].preferredLayoutSize = size
             allocation.rememberSize(at: drag.index)
-            drag.node.panelResizeAllocation = allocation
-            let commit = target.element.panelResizeDidEnd.map { PanelResizeCommit(callback: $0, size: size) }
-            return .panelResize(drag.node, commit)
+            drag.node.resizeAllocation = allocation
+            let commit = target.element.layoutResizeDidEnd.map { callback in
+                { @MainActor in callback(size) }
+            }
+            return .invalidateLayout(drag.node, onCommit: commit)
         }
         guard size != drag.lastSize else { return .unchanged }
-        panelDrag?.lastSize = size
-        drag.node.panelResizeAllocation = size == drag.startSize ? drag.previous : allocation
-        return .panelResize(drag.node, nil)
+        resizeDrag?.lastSize = size
+        drag.node.resizeAllocation = size == drag.startSize ? drag.previous : allocation
+        return .invalidateLayout(drag.node, onCommit: nil)
     }
 
     private func resizeCoordinate(_ mouse: MouseEvent, edge: PanelResizeEdge) -> Int {
@@ -280,7 +303,7 @@ package final class PointerRouter {
         return path.contains { $0.element.modalID == modal }
     }
 
-    private func updateSelection(_ drag: Drag, at mouse: MouseEvent, geometry: RenderedGeometry) -> InteractionOutcome {
+    private func updateSelection(_ drag: Drag, at mouse: MouseEvent, geometry: InputGeometry) -> InteractionOutcome {
         self.drag?.position = mouse
         if drag.position?.column != mouse.column || drag.position?.row != mouse.row || drag.needsEndpointRefresh {
             refreshSelection(in: geometry)
@@ -295,11 +318,11 @@ package final class PointerRouter {
     }
 
     /// Scrolling moves the source under a stationary pointer. Other repaints preserve the source range.
-    package func refreshScrolledSelection(in geometry: RenderedGeometry) {
+    package func refreshScrolledSelection(in geometry: InputGeometry) {
         if drag?.needsEndpointRefresh == true { refreshSelection(in: geometry) }
     }
 
-    private func refreshSelection(in geometry: RenderedGeometry) {
+    private func refreshSelection(in geometry: InputGeometry) {
         guard let drag, let position = drag.position, let target = selectionTarget else { return }
         self.drag?.needsEndpointRefresh = false
         let atStart = position.column == drag.start.column && position.row == drag.start.row
@@ -354,7 +377,7 @@ package final class PointerRouter {
             let available = rows < 0 ? clip.row - bounds.row : bounds.row + bounds.height - bottom
             guard available > 0 else { continue }
             let step = min(available, abs(rows)) * (rows < 0 ? -1 : 1)
-            if let scroll = scrollStep(for: viewport, rows: step) { return scroll }
+            if let scroll = scrollStep(for: viewport, delta: step) { return scroll }
         }
         return nil
     }
@@ -365,11 +388,17 @@ package final class PointerRouter {
 
     private func mousePath(_ node: LayoutNode, at mouse: MouseEvent) -> [LayoutNode] {
         guard let geometry = node.mouse, geometry.clip.contains(mouse) else { return [] }
-        for child in mouseChildren(of: node).reversed() {
-            let path = mousePath(child, at: mouse)
-            if !path.isEmpty { return [node] + path }
+        func descend(_ children: some Sequence<LayoutNode>) -> [LayoutNode] {
+            for child in children {
+                let path = mousePath(child, at: mouse)
+                if !path.isEmpty { return [node] + path }
+            }
+            return [node]
         }
-        return [node]
+        if let placements = node.customPlacements, !node.element.onlyTopmostChildReceivesInput {
+            return descend(placements.reversed().lazy.map(\.node))
+        }
+        return descend(mouseChildren(of: node).reversed())
     }
 
     private func mouseChildren(of node: LayoutNode) -> ArraySlice<LayoutNode> {
@@ -379,8 +408,9 @@ package final class PointerRouter {
 
     private func isMouseControl(_ element: Element) -> Bool {
         switch element.kind {
-        case .button, .field, .list, .table, .custom: true
-        case let .container(container): container.viewport != nil || container.frameTitle != nil || container.modalID != nil
+        case let .surface(surface): surface.id != nil
+        case .custom: true
+        case let .container(container): container.viewport != nil || container.focusesDescendantOnPress || container.modalID != nil
         default: false
         }
     }
@@ -395,100 +425,88 @@ package final class PointerRouter {
         mouse.translated(column: node.mouse?.bounds.column ?? 0, row: node.mouse?.bounds.row ?? 0)
     }
 
-    private func mouseItem(_ node: LayoutNode, at mouse: MouseEvent, theme: Theme) -> String? {
+    private func surfaceHit(_ node: LayoutNode, at mouse: MouseEvent) -> SurfaceHit? {
+        node.mouse?.surface?.hit(at: localMouse(mouse, on: node))
+    }
+
+    private func respond(_ surface: LayoutNode, to mouse: MouseEvent, hit: SurfaceHit?, theme: Theme) -> InteractionOutcome? {
+        let focused = surface.element.controlID == focus.focusedID && focus.focusedID != nil
+        switch states.respond(to: .mouse(localMouse(mouse, on: surface)), on: surface.element, hit: hit,
+                              focused: focused, theme: theme, geometry: surface.mouse?.surface) {
+        case .repaint: return .repaint(.node(surface))
+        case let .rebuild(action): return .rebuild(action)
+        case nil: return nil
+        }
+    }
+
+    private func customItem(_ node: LayoutNode, at mouse: MouseEvent, theme: Theme) -> String? {
         if case let .custom(widget) = node.element.kind {
             return widget.mouseTarget(at: localMouse(mouse, on: node), context: mouseContext(node, theme: theme))
         }
-        return node.mouse?.rows.first { $0.bounds.contains(mouse) }?.id
+        return nil
     }
 
-    private func pressMouse(_ mouse: MouseEvent, on node: LayoutNode, item: String?, theme: Theme) -> InteractionOutcome {
+    private func pressMouse(_ mouse: MouseEvent, on node: LayoutNode, item: String?, hit: SurfaceHit?, theme: Theme) -> InteractionOutcome {
         let element = node.element
         switch element.kind {
-        case let .container(container) where container.frameTitle != nil || container.modalID != nil:
+        case let .container(container) where container.focusesDescendantOnPress || container.modalID != nil:
             let controls = tree.focusables(element)
             if !controls.contains(where: { $0.0 == focus.focusedID }), let first = controls.first { focus.setFocus(first.0) }
+        case .surface:
+            let previous = focus.focusedID
+            if let id = element.focusableControlID { focus.setFocus(id) }
+            let outcome = respond(node, to: mouse, hit: hit, theme: theme)
+            if case .repaint = outcome, previous != focus.focusedID { return .rebuild(nil) }
+            return outcome ?? .rebuild(nil)
         case let .custom(widget):
             let context = mouseContext(node, theme: theme)
             if let id = element.focusableControlID { focus.setFocus(id) }
             guard item != nil else { return .rebuild(nil) }
             return mouseResponse(widget.respond(to: localMouse(mouse, on: node), context: context))
-        case let .field(id, value, _, multiline):
-            focus.setFocus(id)
-            placeCaret(mouse, node: node, id: id, value: value, multiline: multiline)
-        case let .list(id, rows, _) where element.multiSelection != nil:
-            focus.setFocus(id)
-            guard let row = rows.first(where: { $0.id == item }) else { return .rebuild(nil) }
-            states[WidgetStateKey(.list, id)].listCursor = row.id
-            return .rebuild(row.isEnabled ? .selectionChanged(id, row.id) : nil)
-        case let .list(id, _, _), let .table(id, _, _, _, _):
-            focus.setFocus(id)
-            return .rebuild(item.map { .selectionChanged(id, $0) })
         default:
             if let id = element.focusableControlID { focus.setFocus(id) }
         }
         return .rebuild(nil)
     }
 
-    private func releaseMouse(_ mouse: MouseEvent, on node: LayoutNode, item: String?, theme: Theme) -> InteractionOutcome {
+    private func releaseMouse(_ mouse: MouseEvent, on node: LayoutNode, item: String?, hit: SurfaceHit?, theme: Theme) -> InteractionOutcome {
         switch node.element.kind {
-        case let .button(_, id): return .rebuild(.activated(id))
-        case let .list(_, rows, _) where node.element.multiSelection == nil:
-            guard let row = rows.first(where: { $0.id == item }), row.isEnabled, let action = row.activationID else { return .unchanged }
-            return .rebuild(.activated(action))
+        case .surface:
+            return respond(node, to: mouse, hit: hit, theme: theme) ?? .unchanged
         case let .custom(widget):
             return mouseResponse(widget.respond(to: localMouse(mouse, on: node), context: mouseContext(node, theme: theme)))
         default: return .unchanged
         }
     }
 
-    private func placeCaret(_ mouse: MouseEvent, node: LayoutNode, id: String, value: String, multiline: Bool) {
-        guard let geometry = node.mouse else { return }
-        let local = localMouse(mouse, on: node)
-        let chars = Array(value.prefix(100000))
-        let coordinates = coordinates.positions(chars, width: max(1, geometry.bounds.width), multiline: multiline)
-        let row = min(local.row + geometry.verticalOffset, coordinates.last?.row ?? 0)
-        let column = local.column + geometry.horizontalOffset
-        let candidates = coordinates.indices.filter { coordinates[$0].row == row }
-        let caret = candidates.min { abs(coordinates[$0].column - column) < abs(coordinates[$1].column - column) } ?? chars.count
-        let stateID = WidgetStateKey(field: id, multiline: multiline)
-        states[stateID].editor.caret = caret
-        states[stateID].editor.selection = nil
-        states[stateID].editor.preferredColumn = nil
-    }
-
-    private func scrollState(_ element: Element) -> (id: String, state: WidgetStateKey)? {
-        if case .field(_, _, _, false) = element.kind { return nil }
-        guard let id = element.viewportID, let state = element.stateKey else { return nil }
-        return (id, state)
-    }
-
     private func scrollWithMouse(_ mouse: MouseEvent, path: [LayoutNode], theme: Theme) -> InteractionOutcome {
         for node in path.reversed() where node.mouse?.enabled == true {
+            if case .surface = node.element.kind,
+               let response = respond(node, to: mouse, hit: surfaceHit(node, at: mouse), theme: theme) { return response }
             if case let .custom(widget) = node.element.kind {
                 let response = widget.respond(to: localMouse(mouse, on: node), context: mouseContext(node, theme: theme))
                 if case .unhandled = response {} else { return mouseResponse(response) }
             }
-            if let step = scrollStep(for: node, rows: mouse.kind == .scrollUp ? -3 : 3) {
+            if let step = scrollStep(for: node, delta: mouse.kind == .scrollUp ? -3 : 3) {
                 return applyScroll(step, along: path)
             }
         }
         return .unchanged
     }
 
-    private func scrollStep(for node: LayoutNode, rows: Int) -> ScrollStep? {
-        guard let target = scrollState(node.element) else { return nil }
-        let viewport = states[target.state].viewport
-        let previous = viewport.offset ?? 0
-        let offset = min(viewport.limit ?? 0, max(0, previous + rows))
+    private func scrollStep(for node: LayoutNode, delta: Int) -> ScrollStep? {
+        guard let state = node.element.scrollStateKey else { return nil }
+        let viewport = states[state].viewport
+        let previous = viewport.offset
+        let offset = min(viewport.resolved?.limit ?? 0, max(0, previous + delta))
         guard offset != previous else { return nil }
-        return ScrollStep(id: target.id, state: target.state, offset: offset)
+        return ScrollStep(node: node, state: state, offset: offset)
     }
 
     private func applyScroll(_ step: ScrollStep, along path: [LayoutNode]) -> InteractionOutcome {
-        states[step.state].viewport.offset = step.offset
-        states.markManuallyScrolled(Set(path.compactMap { scrollState($0.element)?.state }))
-        return .viewport(step.id)
+        states[step.state].viewport.requestedOffset = step.offset
+        states.markManuallyScrolled(Set(path.compactMap { $0.element.scrollStateKey }))
+        return .repaint(.node(step.node))
     }
 
     private func mouseResponse(_ response: WidgetResponse) -> InteractionOutcome {

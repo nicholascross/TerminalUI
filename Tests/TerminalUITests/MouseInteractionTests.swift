@@ -31,6 +31,14 @@ struct MouseInteractionTests {
         #expect(engine.handleMouseEvent(.init(.release, column: 2, row: 0)).action == nil)
     }
 
+    @Test func `a different control kind cannot inherit a press with the same ID`() {
+        let engine = UIEngine()
+        _ = engine.renderGrid(.textField(id: "shared", value: "text"), width: 12, height: 1)
+        _ = engine.handleMouseEvent(.init(.press, column: 2, row: 0))
+        _ = engine.renderGrid(.button("Go", id: "shared"), width: 12, height: 1)
+        #expect(engine.handleMouseEvent(.init(.release, column: 2, row: 0)).action == nil)
+    }
+
     @Test func `button that opts out of focus passes focus to its successor and stays clickable`() {
         let engine = UIEngine()
         func root(focusable: Bool) -> Element {
@@ -97,6 +105,14 @@ struct MouseInteractionTests {
         _ = engine.render(empty, width: 12, height: 1)
         _ = engine.handleMouseEvent(.init(.press, column: 10, row: 0))
         #expect(engine.handle(.character("x"), in: empty) == .textChanged("empty", "x"))
+    }
+
+    @Test func `editor caret mapping keeps the first position when wrapped carets tie`() {
+        let engine = UIEngine()
+        let root = Element.textEditor(id: "editor", value: "abcd\n界x")
+        _ = engine.renderGrid(root, width: 4, height: 3)
+        _ = engine.handleMouseEvent(.init(.press, column: 1, row: 1))
+        #expect(engine.handle(.character("!"), in: root) == .textChanged("editor", "abcd!\n界x"))
     }
 
     @Test func `panel border focuses its content and modal blocks underlying clicks`() {

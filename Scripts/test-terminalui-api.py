@@ -30,7 +30,7 @@ assert dependencies('TerminalUIArgumentParser') == {'TerminalUI', 'TerminalUICom
 assert not {'TerminalUIArgumentParser', 'ArgumentParser'} & dependencies('TerminalUI')
 assert not {'TerminalUIArgumentParser', 'ArgumentParser'} & dependencies('TerminalUIEngine')
 assert any(dependency.get('product', [None])[0] == 'ArgumentParser' for dependency in by_name['TerminalUIArgumentParser']['dependencies'])
-for target in ['TerminalUICore', 'TerminalUIText', 'TerminalUIInput', 'TerminalUILayoutEngine',
+for target in ['TerminalUICore', 'TerminalUIInput', 'TerminalUILayoutEngine',
                'TerminalUIInteraction', 'TerminalUIRendering', 'TerminalUIRuntime', 'TerminalUIComponentRuntime', 'TerminalUIChroma']:
     assert not {'TerminalUI', 'TerminalUIEngine', 'TerminalUIBridge'} & dependencies(target)
     for path in (root / 'Sources' / target).rglob('*.swift'):

@@ -1,9 +1,25 @@
-import TerminalUICore
-
 /// The allocation policy used by the raw Element row and column APIs.
-struct RawStackLayout: ElementLayout {
+struct RawStackLayout: ContainerLayout, ResizableElementLayout {
     let axis: StackLayout.Axis
     let spacing: Int
+
+    private struct Measurement: Hashable {
+        let axis: StackLayout.Axis
+        let spacing: Int
+    }
+
+    var measurementKey: AnyHashable? { Measurement(axis: axis, spacing: spacing) }
+    var usesRawChildSizing: Bool { true }
+    var hasOrderedDisjointPlacements: Bool { true }
+    var resizeAxis: StackLayout.Axis { axis }
+
+    func planResize(
+        _ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?,
+        panels: [Int: StackChildResize], previous: StackResizeAllocation?,
+    ) -> (size: WidgetSize, placements: [LayoutPlacement], resize: StackResizeAllocation?) {
+        StackLayout(axis: axis, spacing: spacing, alignment: alignment ?? .leading)
+            .planResize(proposal, subviews: subviews, alignment: alignment, panels: panels, previous: previous)
+    }
 
     func sizeThatFits(_ proposal: LayoutProposal, subviews: [LayoutSubview]) -> WidgetSize {
         let sizes = subviews.map { $0.sizeThatFits(proposal) }

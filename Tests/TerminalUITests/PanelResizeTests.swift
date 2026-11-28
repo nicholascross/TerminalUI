@@ -7,6 +7,19 @@ struct PanelResizeTests {
         case row, stack, custom
     }
 
+    @Test func `a resizable raw row uses negotiated allocation before the first drag`() {
+        let pane = Element.panel(title: "Files", content: .text("files")).width(.fill())
+        let peer = Element.panel(title: "Details", content: .text("details"))
+            .layoutSizing(width: .flexible(minimum: 18))
+        let resizable = pane.resizable(id: "files", edge: .trailing, showsHandle: false)
+        let engine = UIEngine(textSelectionEnabled: false, panelResizingEnabled: false)
+        let raw = engine.render(.row([pane, peer]), width: 32, height: 4)
+        let optedIn = engine.render(.row([resizable, peer]), width: 32, height: 4)
+        let negotiated = engine.render(.layout(StackLayout(axis: .horizontal), children: [resizable, peer]), width: 32, height: 4)
+        #expect(optedIn == negotiated)
+        #expect(optedIn != raw)
+    }
+
     @Test(arguments: Layout.allCases)
     func `row resizing shares space within both panes' bounds`(layout: Layout) throws {
         let engine = UIEngine()
@@ -180,7 +193,7 @@ private struct ResizableRow: ResizableElementLayout {
 
     func planResize(
         _ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?,
-        panels: [Int: StackPanelResize], previous: StackResizeAllocation?,
+        panels: [Int: StackChildResize], previous: StackResizeAllocation?,
     ) -> (size: WidgetSize, placements: [LayoutPlacement], resize: StackResizeAllocation?) {
         stack.planResize(proposal, subviews: subviews, alignment: alignment, panels: panels, previous: previous)
     }

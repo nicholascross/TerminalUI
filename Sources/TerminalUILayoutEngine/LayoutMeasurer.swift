@@ -1,15 +1,12 @@
 import TerminalUICore
-import TerminalUIText
 
 package struct LayoutMeasurer {
-    let textLayouts: NodeTextLayouts
-    let metrics: TextMetrics
-    let panelSize: (WidgetStateKey) -> Int?
+    private let resources: SurfaceResources
+    let preferredLayoutSize: (WidgetStateKey) -> Int?
 
-    package init(textLayouts: NodeTextLayouts, metrics: TextMetrics, panelSize: @escaping (WidgetStateKey) -> Int? = { _ in nil }) {
-        self.textLayouts = textLayouts
-        self.metrics = metrics
-        self.panelSize = panelSize
+    package init(resources: SurfaceResources = SurfaceResources(), preferredLayoutSize: @escaping (WidgetStateKey) -> Int? = { _ in nil }) {
+        self.resources = resources
+        self.preferredLayoutSize = preferredLayoutSize
     }
 
     package func measure(_ node: LayoutNode, width: Int, theme: Theme) -> (Int, Int) {
@@ -33,39 +30,18 @@ package struct LayoutMeasurer {
         let element = node.element
         let measured: (Int, Int)
         switch element.kind {
-        case let .text(text):
-            let size = textLayouts.measure(text, width: available, retaining: node)
+        case let .surface(surface):
+            let context = SurfaceMeasureContext(width: available, theme: theme, enabled: element.isEnabled, resources: resources,
+                                                tracksTextSource: resources.tracksSelectableText && element.isTextSelectable)
+            let size = UIEvaluationPhase.perform("measurement") { surface.content.measure(context, memo: &node.surfaceMemo) }
             measured = (size.width, size.height)
-        case let .button(title, _): measured = (metrics.cellLength(title) + 3 + (element.isEnabled ? 0 : 11), 1)
-        case let .field(_, value, placeholder, multiline):
-            let text = value.isEmpty ? placeholder : value
-            measured = (
-                min(available, max(1, metrics.cellLength(text))),
-                multiline ? max(1, textLayouts.cache.layout(text, width: available).lines.count) : 1,
-            )
-        case let .list(_, rows, _):
-            let prefixWidth = element.listPrefixWidth
-            let widths = rows.map { min(available, metrics.cellLength($0.displayTitle) + prefixWidth) }
-            let heights = rows.map {
-                min(element.listLineLimit, textLayouts.cache.layout($0.displayTitle, width: max(1, available - prefixWidth)).lines.count)
-            }
-            let spacing = max(0, rows.count - 1) * element.listRowSpacing
-            if element.listAxis == .horizontal {
-                measured = (min(available, max(prefixWidth, widths.reduce(0, +) + spacing)), max(1, heights.max() ?? 0))
-            } else {
-                measured = (widths.max() ?? min(available, prefixWidth), max(1, min(4096, heights.reduce(0, +) + spacing)))
-            }
-        case let .table(_, _, rows, _, bordered):
-            measured = (available, min(4096, rows.count + (bordered ? 4 : 1)))
         case .component: preconditionFailure("Resolve components with ComponentApplication before rendering")
         case .boundary: measured = measureContent(.fill, in: node, width: available, theme: theme)
         case let .custom(widget):
             let size = UIEvaluationPhase.perform("measurement") { widget.measure(context: WidgetMeasureContext(width: available, theme: theme)) }
             measured = (size.width, size.height)
-        case .spacer: measured = (0, 0)
-        case .divider: measured = (1, 1)
         case let .container(container):
-            let gutter = container.viewport?.scrollbarWidth(for: available) ?? 0
+            let gutter = container.viewport?.gutterWidth(for: available) ?? 0
             let content = measureContent(container.layout, in: node, width: available - gutter, theme: theme)
             measured = (content.0 + gutter, content.1)
         }
@@ -78,19 +54,9 @@ package struct LayoutMeasurer {
         case .fill, .overlay:
             guard let child = node.children.first else { return (0, 0) }
             return measure(child, width: available, theme: theme)
-        case .custom, .stack:
-            let size = childLayout(layout, of: node, theme: theme)?.sizeThatFits(LayoutProposal(width: available))
+        case .custom:
+            let size = childLayout(layout, of: node, theme: theme)?.sizeThatFits(width: available)
             return (size?.width ?? 0, size?.height ?? 0)
-        case .frame:
-            let size = measure(node.children[node.children.count - 1], width: max(1, available - 2), theme: theme)
-            let header = panelHeaderWidth(node, available: max(0, available - 2), theme: theme)
-            return (min(4096, max(size.0, header) + 2), min(4096, size.1 + 2))
         }
-    }
-
-    func panelHeaderWidth(_ node: LayoutNode, available: Int, theme: Theme) -> Int {
-        guard let header = node.panelHeader, let title = node.element.container?.frameTitle else { return 0 }
-        let titleWidth = title.isEmpty ? 0 : metrics.cellLength(String(title.prefix(4096))) + 3
-        return min(available, titleWidth + measure(header, width: max(1, available - titleWidth), theme: theme).0)
     }
 }

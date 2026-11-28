@@ -1,5 +1,3 @@
-import TerminalUICore
-
 /// Wrapped runs refer back to spans so roles, overrides and themes stay draw-time inputs.
 package struct WrappedStyledText {
     package struct Run {

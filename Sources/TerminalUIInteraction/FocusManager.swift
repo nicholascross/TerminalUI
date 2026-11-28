@@ -6,7 +6,7 @@ package final class FocusManager {
     private var previousFocus: String?
     private var modalActive = false
     private var previousOrder: [String] = []
-    private var pendingPanelFocus: (panelID: String, original: String?)?
+    private var pendingGroupFocus: (delegateID: String, original: String?)?
     let tree: ElementTree
 
     package init(tree: ElementTree) {
@@ -17,8 +17,8 @@ package final class FocusManager {
         focusedID = id
     }
 
-    func focusPanelAfterSelection(_ id: String, keepCurrentFocus: Bool = true) {
-        pendingPanelFocus = (id, keepCurrentFocus ? focusedID : nil)
+    func focusGroupAfterUpdate(_ id: String, keepCurrentFocus: Bool = true) {
+        pendingGroupFocus = (id, keepCurrentFocus ? focusedID : nil)
     }
 
     package func reset() {
@@ -26,7 +26,7 @@ package final class FocusManager {
         previousFocus = nil
         modalActive = false
         previousOrder = []
-        pendingPanelFocus = nil
+        pendingGroupFocus = nil
     }
 
     package func requestFocus(_ id: String, in root: Element) -> Bool {
@@ -38,8 +38,8 @@ package final class FocusManager {
     @discardableResult
     package func synchronize(_ root: Element) -> Bool {
         let previous = focusedID
-        let panelFocus = pendingPanelFocus
-        pendingPanelFocus = nil
+        let groupFocus = pendingGroupFocus
+        pendingGroupFocus = nil
         let activeModal = tree.modal(root)
         let enteringModal = activeModal != nil && !modalActive
         if enteringModal { previousFocus = focusedID }
@@ -52,9 +52,9 @@ package final class FocusManager {
         if (startingScope || enteringModal), let preferred = controls.first(where: { $0.1.prefersInitialFocus }) {
             focusedID = preferred.0
         }
-        if let panelFocus, panelFocus.original.map({ $0 == focusedID && !order.contains($0) }) ?? true,
-           let panel = tree.tabbedPanel(in: active, matching: { _, header in header.controlID == panelFocus.panelID }),
-           let destination = tree.focusables(panel).first?.0 {
+        if let groupFocus, groupFocus.original.map({ $0 == focusedID && !order.contains($0) }) ?? true,
+           let group = tree.focusGroup(in: active, matching: { _, delegate, _ in delegate.controlID == groupFocus.delegateID }),
+           let destination = tree.focusables(group).first?.0 {
             focusedID = destination
         }
         if !order.contains(where: { $0 == focusedID }) {

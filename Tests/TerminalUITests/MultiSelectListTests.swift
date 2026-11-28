@@ -2,6 +2,17 @@ import TerminalUIEngine
 import Testing
 
 struct MultiSelectListTests {
+    @Test func `list paging uses the last capacity allocated for its own axis`() {
+        let engine = UIEngine()
+        let rows = (0 ..< 8).map { ListRow(id: String($0), title: String($0)) }
+        let vertical = Element.multiSelectList(id: "choices", rows: rows, selection: [])
+        let horizontal = Element.multiSelectList(id: "choices", rows: rows, selection: [], axis: .horizontal)
+        _ = engine.render(vertical, width: 32, height: 2)
+        _ = engine.render(horizontal, width: 32, height: 2)
+        #expect(engine.handleEvent(.pageDown, in: vertical) == .repaint)
+        #expect(engine.handle(.character(" "), in: vertical) == .selectionChanged("choices", "2"))
+    }
+
     @Test func `horizontal viewport reveals the cursor and keeps mouse targets aligned`() {
         let rows = [
             ListRow(id: "a", title: "A"), ListRow(id: "b", title: "B"),

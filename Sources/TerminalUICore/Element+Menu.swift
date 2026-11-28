@@ -9,7 +9,7 @@ extension Element {
     public static func menuBar(id: String, items: [MenuItem], selection: String?, focusedItem: String? = nil,
                                compact: Bool = false) -> Self {
         var bar = Self.custom(MenuBarWidget(id: id, items: items, selection: selection, focusedItem: focusedItem, compact: compact))
-        bar.menuShortcutItems = items
+        bar.bindMenuShortcuts(items)
         return bar
     }
 
@@ -22,7 +22,7 @@ extension Element {
         let matches = items.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
         let selected = matches.first { $0.id == selection } ?? matches.first
         var search = Self.textField(id: id + ".search", value: query, placeholder: "Type to filter items")
-        search.menuResultsID = id + ".items"
+        search.focusKeyActions = [(.down, id + ".items")]
         var list = Self.list(id: id + ".items", rows: matches.map {
             ListRow(id: $0.id, title: ($0.shortcut.map { "\($0) " } ?? "") + $0.title,
                     isEnabled: $0.unavailableReason == nil, activationID: $0.id)
@@ -48,8 +48,14 @@ extension Element {
             .button("Return", id: id + ".back"),
             .text("↓: results · Enter: open · Esc back").role(.secondary)
         ]))
-        menu.menuShortcutItems = matches
-        menu.dismissalButtonID = id + ".back"
+        menu.bindMenuShortcuts(matches)
+        menu.dismissalActionID = id + ".back"
         return menu
+    }
+    private mutating func bindMenuShortcuts(_ items: [MenuItem]) {
+        scopeKeyActions = items.flatMap { item in
+            item.globalShortcuts.map { ($0, item.unavailableReason == nil ? .activated(item.id) : nil) }
+        }
+        unavailableActionIDs = Set(items.filter { $0.unavailableReason != nil }.map(\.id))
     }
 }

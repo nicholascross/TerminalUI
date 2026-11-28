@@ -7,11 +7,11 @@ extension TerminalView {
     @MainActor public func keyboardShortcut(_ key: KeyEvent) -> ModifiedView<Self> {
         let key = key.validatedGlobalShortcut()
         return ModifiedView(content: self, deferToBody: true) { element in
-            guard case .button(let title, let id) = element.kind else {
+            guard let id = element.activationControlID else {
                 preconditionFailure("keyboardShortcut requires a button")
             }
             var value = element
-            value.menuShortcutItems.append(MenuItem(id: id, title: title, globalShortcuts: [key]))
+            value.scopeKeyActions.append((key, .activated(id)))
             return value
         }
     }
@@ -63,9 +63,9 @@ extension TerminalView {
     /// the default focus action or explicit item callback, without replacing that action.
     @MainActor public func onActivate(_ action: @escaping @MainActor () -> Void) -> ModifiedView<Self> {
         ModifiedView(content: self, deferToBody: true) { element in
-            if element.isCollectionMenu {
+            if element.activationObservers != nil {
                 var value = element
-                value.menuActivationObservers.append(action)
+                value.activationObservers?.append(action)
                 return value
             }
             guard let id = element.controlID else { preconditionFailure("onActivate requires a control") }
@@ -82,11 +82,11 @@ extension TerminalView {
             guard let id = element.modalID else { preconditionFailure("onDismiss requires a dialog") }
             var value = element
             value.behaviors.removeAll {
-                $0.event == .dismiss || ($0.event == .activate && $0.controlID == element.dismissalButtonID)
+                $0.event == .dismiss || ($0.event == .activate && $0.controlID == element.dismissalActionID)
             }
             value.behaviors.append(ElementBehavior(.dismiss, id: id) { _ in action() })
-            if let buttonID = element.dismissalButtonID {
-                value.behaviors.append(ElementBehavior(.activate, id: buttonID) { _ in action() })
+            if let actionID = element.dismissalActionID {
+                value.behaviors.append(ElementBehavior(.activate, id: actionID) { _ in action() })
             }
             return value
         }

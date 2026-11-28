@@ -1,5 +1,4 @@
 import Foundation
-import TerminalUICore
 
 /// Text layout shared by measurement and painting at one available width.
 package struct WrappedText {

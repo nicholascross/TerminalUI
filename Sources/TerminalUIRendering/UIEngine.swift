@@ -1,7 +1,6 @@
 import TerminalUICore
 import TerminalUIInteraction
 import TerminalUILayoutEngine
-import TerminalUIText
 
 /// Deterministic, terminal-independent rendering and interaction state.
 public final class UIEngine {
@@ -38,26 +37,13 @@ public final class UIEngine {
         self.tree = tree
         let focus = FocusManager(tree: tree)
         focusManager = focus
-        let states = WidgetStateStore()
+        let states = WidgetStateStore(resources: SurfaceResources(tracksSelectableText: textSelectionEnabled))
         self.states = states
-        let coordinates = EditorCoordinates()
         keyboard = KeyboardRouter(states: states, focus: focus, tree: tree,
-                                  editor: EditorInteraction(states: states, coordinates: coordinates),
-                                  collection: CollectionInteraction(states: states), shortcuts: MenuShortcutRouter())
-        pointer = PointerRouter(states: states, focus: focus, tree: tree, coordinates: coordinates)
-        let cache = TextLayoutCache()
-        let layouts = NodeTextLayouts(cache: cache, tracksSource: textSelectionEnabled)
-        let metrics = TextMetrics()
-        let measurement = LayoutMeasurer(textLayouts: layouts, metrics: metrics, panelSize: { states[$0].panelSize })
-        let painters = BuiltInPainters(
-            text: TextPainter(layouts: layouts, metrics: metrics),
-            field: FieldPainter(coordinates: coordinates),
-            list: ListPainter(textLayouts: cache, metrics: metrics),
-            table: TablePainter(metrics: metrics),
-            custom: CustomWidgetPainter(),
-        )
-        renderer = FrameRenderer(states: states, tree: tree, textLayouts: layouts, metrics: metrics,
-                                 measurement: measurement, painters: painters,
+                                  shortcuts: ScopeShortcutRouter())
+        pointer = PointerRouter(states: states, focus: focus, tree: tree)
+        let measurement = LayoutMeasurer(resources: states.resources, preferredLayoutSize: { states[$0].preferredLayoutSize })
+        renderer = FrameRenderer(states: states, tree: tree, measurement: measurement,
                                  panelResizingEnabled: panelResizingEnabled, backdropFaintEnabled: backdropFaintEnabled)
     }
 
@@ -96,9 +82,9 @@ public final class UIEngine {
 
     /// Handles input and identifies changes that can reuse the retained tree.
     public func handleEvent(_ key: KeyEvent, in root: Element) -> UIEventResult {
-        let cancelledResize = key == .escape && pointer.isResizingPanel
+        let cancelledCapture = key == .escape && pointer.hasResizeCapture
         cancelPointerPress()
-        if cancelledResize { return .repaint }
+        if cancelledCapture { return .repaint }
         states.resumeAutomaticVisibility()
         renderer.invalidateGeometry()
         return apply(keyboard.handle(key, in: root, theme: theme))
@@ -112,14 +98,13 @@ public final class UIEngine {
 
     package func handleMouseEvent(
         _ mouse: MouseEvent, copySelection: (String) -> Void,
-        panelResized: (_ callback: @MainActor (Int) -> Void, _ size: Int) -> Void = { _, _ in },
+        commit: (_ callback: @MainActor () -> Void) -> Void = { _ in },
     ) -> UIEventResult {
         let geometry = renderer.geometry
-        if geometry != nil { renderer.cancelPendingRepaint() }
         let outcome = pointer.handle(mouse, geometry: geometry, theme: theme)
         if case let .textSelection(copy?) = outcome, !copy.isEmpty { copySelection(copy) }
         let result = apply(outcome)
-        if case let .panelResize(_, commit?) = outcome { panelResized(commit.callback, commit.size) }
+        if case let .invalidateLayout(_, callback?) = outcome { commit(callback) }
         return result
     }
 
@@ -152,7 +137,7 @@ public final class UIEngine {
             }
         }
         let frame = paint()
-        if let restored = pointer.validatePanelDrag(in: renderer.geometry) {
+        if let restored = pointer.validateResizeDrag(in: renderer.geometry) {
             renderer.invalidateLayout(at: restored)
             return paint()
         }
@@ -161,9 +146,12 @@ public final class UIEngine {
 
     /// Refreshes input geometry without consuming the host's pending output frame.
     package func prepareMouseInput(width: Int, height: Int) {
-        if renderer.geometry == nil || renderedSize != WidgetSize(width: width, height: height) {
-            _ = repaintGrid(width: width, height: height)
+        let size = WidgetSize(width: width, height: height)
+        if renderedSize == size {
+            let environment = RenderEnvironment(theme: theme, focusedID: focusedID)
+            if renderer.geometry != nil || renderer.prepareMouseGeometry(size: size, environment: environment) { return }
         }
+        _ = repaintGrid(width: width, height: height)
     }
 
     package var canAutoscrollSelection: Bool {
@@ -171,18 +159,18 @@ public final class UIEngine {
     }
 
     package func autoscrollSelection() -> Bool {
-        guard renderer.geometry != nil, case let .viewport(id) = pointer.autoscrollSelection() else { return false }
-        _ = apply(.viewport(id))
+        guard renderer.geometry != nil, case let .repaint(target) = pointer.autoscrollSelection() else { return false }
+        _ = apply(.repaint(target))
         return true
     }
 
     private func apply(_ outcome: InteractionOutcome) -> UIEventResult {
         switch outcome {
         case .unchanged: break
-        case let .viewport(id): renderer.repaintViewport(id)
+        case let .repaint(target): renderer.repaint(target)
         case .rebuild: renderer.invalidate()
         case .textSelection: renderer.repaintTextSelection()
-        case let .panelResize(node, _): renderer.invalidateLayout(at: node)
+        case let .invalidateLayout(node, _): renderer.invalidateLayout(at: node)
         }
         return outcome.event
     }

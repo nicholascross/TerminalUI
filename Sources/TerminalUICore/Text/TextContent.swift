@@ -1,5 +1,11 @@
 import Foundation
 
+/// Supplies the text behind cell source ranges and determines whether a selection survives a rebuild.
+package protocol SelectableTextSource {
+    func hasSameSource(as other: any SelectableTextSource) -> Bool
+    func text(in range: Range<Int>) -> String?
+}
+
 /// Text presented by a leaf and the byte source addressed by selections on that text.
 package enum TextContent {
     package enum Paragraph {

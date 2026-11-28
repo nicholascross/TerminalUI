@@ -109,6 +109,80 @@ struct MouseHostTests {
         #expect(try #require(host.renderIfNeeded(app, size: size)).lines[0].contains("[Go]"))
     }
 
+    @Test(arguments: [false, true])
+    func `wheel updates collection hit rows before composing a frame`(table: Bool) throws {
+        let engine = UIEngine()
+        let host = TerminalHost(configuration: .init(mouseEnabled: true), engine: engine)
+        let app = MouseTestApplication()
+        app.makeView = {
+            if table {
+                return .table(id: "items", columns: [.init("Name")],
+                              rows: (0 ..< 8).map { .init(id: String($0), cells: ["Item \($0)"]) }, selection: nil)
+            }
+            return .list(id: "items", rows: (0 ..< 8).map { .init(id: String($0), title: "Item \($0)") }, selection: nil)
+        }
+        let size = TerminalSize(columns: 20, rows: 3)
+        let row = table ? 1 : 0
+        let initial = try #require(host.renderIfNeeded(app, size: size))
+        let frames = engine.metrics.frames
+        host.handleInput(.mouse(.init(.scrollDown, column: 2, row: row)), application: app)
+        host.handleInput(.mouse(.init(.release, column: 2, row: row)), application: app)
+        #expect(engine.metrics.frames == frames)
+        #expect(app.actions.isEmpty)
+
+        let next = try #require(host.renderIfNeeded(app, size: size))
+        #expect(next.lines[row].contains("Item 3"))
+        #expect(initial.lines[row].contains("Item 0"))
+
+        host.handleInput(.mouse(.init(.scrollDown, column: 2, row: row)), application: app)
+        host.handleInput(.mouse(.init(.press, column: 2, row: row)), application: app)
+        #expect(engine.metrics.frames == frames + 1)
+        #expect(app.actions == [.selectionChanged("items", table ? "6" : "5")])
+    }
+
+    @Test func `a pointer can set the caret in an editor scrolled in the same batch`() throws {
+        let engine = UIEngine()
+        let host = TerminalHost(configuration: .init(mouseEnabled: true), engine: engine)
+        let app = MouseTestApplication()
+        app.makeView = { .textEditor(id: "editor", value: "aa\nbb\ncc\ndd\nee\nff\ngg\nhh") }
+        let size = TerminalSize(columns: 10, rows: 2)
+        let initial = try #require(host.renderIfNeeded(app, size: size))
+        #expect(initial.lines[0].hasPrefix("gg"))
+        let frames = engine.metrics.frames
+        host.handleInput(.mouse(.init(.scrollUp, column: 0, row: 0)), application: app)
+        host.handleInput(.mouse(.init(.press, column: 0, row: 0)), application: app)
+        host.handleInput(.character("!"), application: app)
+        #expect(engine.metrics.frames == frames)
+        #expect(app.actions == [.textChanged("editor", "aa\nbb\ncc\n!dd\nee\nff\ngg\nhh")])
+    }
+
+    @Test func `a batch that scrolls two collections leaves both changes pending for output`() throws {
+        let engine = UIEngine()
+        let host = TerminalHost(configuration: .init(mouseEnabled: true), engine: engine)
+        let app = MouseTestApplication()
+        let probe = MouseDrawProbe()
+        app.makeView = {
+            .row(["left", "right"].map { id in
+                .list(id: id, rows: (0 ..< 8).map { .init(id: String($0), title: "\(id) \($0)") }, selection: nil)
+                    .width(.fixed(10))
+            } + [.custom(MouseProbeWidget(probe: probe)).width(.fixed(10))])
+        }
+        let size = TerminalSize(columns: 30, rows: 2)
+        let initial = try #require(host.renderIfNeeded(app, size: size))
+        let drawings = probe.drawings
+        let frames = engine.metrics.frames
+        host.handleInput(.mouse(.init(.scrollDown, column: 2, row: 0)), application: app)
+        host.handleInput(.mouse(.init(.scrollDown, column: 12, row: 0)), application: app)
+        host.handleInput(.mouse(.init(.release, column: 12, row: 0)), application: app)
+        #expect(engine.metrics.frames == frames)
+        let next = try #require(host.renderIfNeeded(app, size: size))
+        #expect(next.lines[0].contains("left 3"))
+        #expect(next.lines[0].contains("right 3"))
+        #expect(initial.lines[0].contains("left 0"))
+        #expect(initial.lines[0].contains("right 0"))
+        #expect(probe.drawings == drawings)
+    }
+
     @Test func `retained wheel painting preserves unrelated widgets and view calls`() throws {
         let engine = UIEngine()
         let host = TerminalHost(configuration: .init(mouseEnabled: true), engine: engine)

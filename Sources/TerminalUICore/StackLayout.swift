@@ -33,7 +33,7 @@ public struct StackLayout: ElementLayout {
     }
 
     package func plan(
-        _ proposal: LayoutProposal, subviews: [LayoutSubview], panels: [Int: StackPanelResize] = [:],
+        _ proposal: LayoutProposal, subviews: [LayoutSubview], panels: [Int: StackChildResize] = [:],
         previousResize: StackResizeAllocation? = nil,
     ) -> (size: WidgetSize, placements: [LayoutPlacement], resize: StackResizeAllocation?) {
         guard !subviews.isEmpty else { return (WidgetSize(width: 0, height: 0), [], nil) }
@@ -191,7 +191,7 @@ extension StackLayout: ResizableElementLayout {
 
     package func planResize(
         _ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?,
-        panels: [Int: StackPanelResize], previous: StackResizeAllocation?,
+        panels: [Int: StackChildResize], previous: StackResizeAllocation?,
     ) -> (size: WidgetSize, placements: [LayoutPlacement], resize: StackResizeAllocation?) {
         let layout = StackLayout(axis: axis, spacing: spacing, alignment: alignment ?? self.alignment)
         return layout.plan(proposal, subviews: subviews, panels: panels, previousResize: previous)

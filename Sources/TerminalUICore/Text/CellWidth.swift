@@ -5,6 +5,20 @@ public enum CellWidth {
         text.prefix(4096).reduce(0) { min(4096, $0 + max(1, width(of: $1))) }
     }
 
+    package static func truncate(_ text: String, width: Int) -> String {
+        guard width > 0 else { return "" }
+        guard length(of: text) > width else { return text }
+        var result = ""
+        var used = 0
+        for character in text {
+            let size = max(1, Self.width(of: character))
+            if used + size > width - 1 { break }
+            result.append(character)
+            used += size
+        }
+        return result + "…"
+    }
+
     public static func width(of character: Character) -> Int {
         if character.asciiValue != nil { return 1 }
         let scalars = character.unicodeScalars

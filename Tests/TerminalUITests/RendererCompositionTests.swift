@@ -1,8 +1,8 @@
+import TerminalUICore
 import TerminalUIEngine
 import TerminalUIInteraction
 import TerminalUILayoutEngine
 @testable import TerminalUIRendering
-import TerminalUIText
 import Testing
 
 struct RendererCompositionTests {
@@ -11,21 +11,9 @@ struct RendererCompositionTests {
         let tree = ElementTree()
         let states = WidgetStateStore()
         let focus = FocusManager(tree: tree)
-        let coordinates = EditorCoordinates()
-        let cache = TextLayoutCache()
-        let layouts = NodeTextLayouts(cache: cache)
-        let metrics = TextMetrics()
-        let measurement = LayoutMeasurer(textLayouts: layouts, metrics: metrics)
-        let painters = BuiltInPainters(
-            text: TextPainter(layouts: layouts, metrics: metrics),
-            field: FieldPainter(coordinates: coordinates),
-            list: ListPainter(textLayouts: cache, metrics: metrics),
-            table: TablePainter(metrics: metrics),
-            custom: CustomWidgetPainter(),
-        )
-        let renderer = FrameRenderer(states: states, tree: tree, textLayouts: layouts, metrics: metrics,
-                                     measurement: measurement, painters: painters)
-        let pointer = PointerRouter(states: states, focus: focus, tree: tree, coordinates: coordinates)
+        let measurement = LayoutMeasurer(resources: states.resources)
+        let renderer = FrameRenderer(states: states, tree: tree, measurement: measurement)
+        let pointer = PointerRouter(states: states, focus: focus, tree: tree)
         let root = Element.button("Open", id: "open")
         focus.synchronize(root)
         pointer.resize(to: WidgetSize(width: 12, height: 1))

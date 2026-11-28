@@ -1,19 +1,31 @@
 package struct WidgetStateKey: Hashable {
     package enum Kind: String, CaseIterable {
-        case field, editor, list, table, scroll
-        case panelWidth = "panelResize:width"
-        case panelHeight = "panelResize:height"
+        case scroll
+        case layoutWidth
+        case layoutHeight
     }
 
-    package let kind: Kind
+    private enum Namespace: Hashable {
+        case operation(Kind)
+        case surface(ObjectIdentifier, AnyHashable?)
+    }
+
+    private let namespace: Namespace
+    package var retentionOrder: String {
+        switch namespace {
+        case let .operation(kind): kind.rawValue
+        case let .surface(type, variant): "\(type):\(String(describing: variant))"
+        }
+    }
     package let id: String
 
     package init(_ kind: Kind, _ id: String) {
-        self.kind = kind
+        namespace = .operation(kind)
         self.id = id
     }
 
-    package init(field id: String, multiline: Bool) {
-        self.init(multiline ? .editor : .field, id)
+    package init(surface: any ElementSurface.Type, variant: AnyHashable?, id: String) {
+        namespace = .surface(ObjectIdentifier(surface), variant)
+        self.id = id
     }
 }

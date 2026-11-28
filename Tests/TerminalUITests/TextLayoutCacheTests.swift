@@ -1,14 +1,15 @@
+import TerminalUICore
 import TerminalUIEngine
+import TerminalUIInteraction
 import TerminalUILayoutEngine
 @testable import TerminalUIRendering
-import TerminalUIText
 import Testing
 
 struct TextLayoutCacheTests {
     @Test(arguments: [false, true])
     func `no wrap measures its intrinsic width and source row count at every proposal`(styled: Bool) {
         let cache = TextLayoutCache()
-        let measurement = LayoutMeasurer(textLayouts: NodeTextLayouts(cache: cache), metrics: TextMetrics())
+        let measurement = LayoutMeasurer(resources: SurfaceResources(textLayouts: cache))
         let paragraph = styled ? Element.paragraph([TextSpan("abcdefghij\nxy")]) : .paragraph("abcdefghij\nxy")
         let node = LayoutNode(paragraph.wrapping(false))
         for width in [3, 6] {
@@ -131,17 +132,20 @@ struct TextLayoutCacheTests {
 
     @Test func `node reuse refreshes recency without pinning evicted layouts`() {
         let cache = TextLayoutCache(budget: 100)
-        let layouts = NodeTextLayouts(cache: cache)
-        let node = LayoutNode(.paragraph("one"))
-        #expect(layouts.layout("one", width: 8, retaining: node).lines == ["one"])
+        let renderer = makeRenderer(cache: cache)
+        let node = renderer.updateTree(.paragraph("one"))
+        func draw() -> String {
+            renderer.renderGrid(width: 8, height: 1, environment: RenderEnvironment(theme: Theme(), focusedID: nil)).lines[0]
+        }
+        #expect(draw().hasPrefix("one"))
         _ = cache.layout("two", width: 8)
-        #expect(layouts.layout("one", width: 8, retaining: node).lines == ["one"])
+        #expect(draw().hasPrefix("one"))
         _ = cache.layout("three", width: 8)
-        #expect(node.textLayout != nil)
+        #expect(node.surfaceMemo.value != nil)
         #expect(cache.layoutCount == 3)
         _ = cache.layout("four", width: 8)
-        #expect(node.textLayout == nil)
-        #expect(layouts.layout("one", width: 8, retaining: node).lines == ["one"])
+        #expect(node.surfaceMemo.value == nil)
+        #expect(draw().hasPrefix("one"))
         #expect(cache.layoutCount == 5)
         #expect(cache.cost <= 100)
     }
@@ -151,15 +155,22 @@ struct TextLayoutCacheTests {
         _ = cache.layout("one", width: 8)
         let cost = cache.cost
         let text = String(repeating: "x", count: 200)
-        let layouts = NodeTextLayouts(cache: cache)
-        let node = LayoutNode(.paragraph(text))
-        #expect(layouts.layout(text, width: 8, retaining: node).lines == Array(repeating: "xxxxxxxx", count: 25))
-        #expect(node.textLayout == nil)
+        let renderer = makeRenderer(cache: cache)
+        let node = renderer.updateTree(.paragraph(text))
+        let frame = renderer.renderGrid(width: 8, height: 25, environment: RenderEnvironment(theme: Theme(), focusedID: nil))
+        #expect(frame.lines == Array(repeating: "xxxxxxxx", count: 25))
+        #expect(node.surfaceMemo.value == nil)
         #expect(cache.cost == cost)
         #expect(cache.layout("one", width: 8).lines == ["one"])
         #expect(cache.layoutCount == 2)
         let uncached = TextLayoutCache(budget: 0)
         #expect(uncached.layout("one", width: 8).lines == ["one"])
         #expect(uncached.cost == 0)
+    }
+
+    private func makeRenderer(cache: TextLayoutCache) -> FrameRenderer {
+        let resources = SurfaceResources(textLayouts: cache)
+        return FrameRenderer(states: WidgetStateStore(resources: resources), tree: ElementTree(),
+                             measurement: LayoutMeasurer(resources: resources))
     }
 }

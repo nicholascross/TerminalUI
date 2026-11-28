@@ -1,7 +1,8 @@
 import TerminalUICore
 
-/// Borrowed geometry for synchronous pointer dispatch. Invalidation also expires captured views.
-package final class RenderedGeometry {
+/// A borrowed view of the live layout for synchronous pointer dispatch.
+/// Selectable cells are available when the corresponding scene has been composed.
+package final class InputGeometry {
     package private(set) var root: LayoutNode?
     private var selectableCells: [Int: [Int: SelectableCell]]
 

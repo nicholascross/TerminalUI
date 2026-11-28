@@ -1,6 +1,4 @@
-import TerminalUICore
-
-/// Internal cell bounds shared by painting and pointer routing.
+/// Cell bounds in either canvas or terminal coordinates.
 package struct MouseRect {
     package let column: Int
     package let row: Int

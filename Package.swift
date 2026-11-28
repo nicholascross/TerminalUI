@@ -28,11 +28,10 @@ let package = Package(
     targets: [
         .target(name: "CTerminalSupport", publicHeadersPath: "include"),
         .target(name: "TerminalUICore"),
-        .target(name: "TerminalUIText", dependencies: ["TerminalUICore"]),
         .target(name: "TerminalUIInput", dependencies: ["TerminalUICore"]),
-        .target(name: "TerminalUILayoutEngine", dependencies: ["TerminalUICore", "TerminalUIText"]),
-        .target(name: "TerminalUIInteraction", dependencies: ["TerminalUICore", "TerminalUIText", "TerminalUILayoutEngine"]),
-        .target(name: "TerminalUIRendering", dependencies: ["TerminalUICore", "TerminalUIText", "TerminalUILayoutEngine", "TerminalUIInteraction"]),
+        .target(name: "TerminalUILayoutEngine", dependencies: ["TerminalUICore"]),
+        .target(name: "TerminalUIInteraction", dependencies: ["TerminalUICore", "TerminalUILayoutEngine"]),
+        .target(name: "TerminalUIRendering", dependencies: ["TerminalUICore", "TerminalUILayoutEngine", "TerminalUIInteraction"]),
         .target(name: "TerminalUIRuntime", dependencies: ["TerminalUICore", "TerminalUIInput", "TerminalUIRendering", "CTerminalSupport"]),
         .target(name: "TerminalUIEngine", dependencies: ["TerminalUICore", "TerminalUIInput", "TerminalUIRendering", "TerminalUIRuntime"]),
         .target(name: "TerminalUIBridge", dependencies: ["TerminalUI", "TerminalUIEngine", "TerminalUICore"]),
@@ -82,7 +81,6 @@ let package = Package(
             dependencies: [
                 "TerminalUIEngine",
                 "TerminalUICore",
-                "TerminalUIText",
                 "TerminalUILayoutEngine",
                 "TerminalUIInteraction",
                 "TerminalUIRendering",

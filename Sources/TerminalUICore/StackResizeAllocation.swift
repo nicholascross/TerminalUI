@@ -1,19 +1,19 @@
-/// Size preferences for the panels that opted in, indexed by visible stack child.
-package struct StackPanelResize: Equatable {
+/// Size constraints for children that opted into resizing, indexed by placement slot.
+package struct StackChildResize: Equatable {
     let stateKey: WidgetStateKey
     let edge: PanelResizeEdge
     package let limits: ClosedRange<Int>
     package var preferred: Int?
 
-    package init?(panel: PanelResize, policy: LayoutPreference, decoration: Int, preferred: Int?) {
+    package init?(resize: LayoutResize, policy: LayoutPreference, decoration: Int, preferred: Int?) {
         if case .fixed = policy { return nil }
-        let lower = max(panel.minimum, decoration, policy.minimumCells)
-        let upper = min(panel.maximum, policy.maximumCells)
+        let lower = max(resize.minimum, decoration, policy.minimumCells)
+        let upper = min(resize.maximum, policy.maximumCells)
         guard lower <= upper else { return nil }
-        stateKey = panel.stateKey
-        edge = panel.edge
+        stateKey = resize.stateKey
+        edge = resize.edge
         limits = lower ... upper
-        self.preferred = preferred ?? panel.preferredSize
+        self.preferred = preferred ?? resize.preferredSize
     }
 }
 
@@ -23,13 +23,13 @@ package struct StackResizeAllocation {
         let budget: Int
         let baseline: [Int]
         let policies: [LayoutPreference]
-        var panels: [Int: StackPanelResize]
+        var panels: [Int: StackChildResize]
     }
 
     package private(set) var contract: Contract
     package private(set) var sizes: [Int]
 
-    init(budget: Int, baseline: [Int], policies: [LayoutPreference], panels: [Int: StackPanelResize]) {
+    package init(budget: Int, baseline: [Int], policies: [LayoutPreference], panels: [Int: StackChildResize]) {
         contract = Contract(budget: budget, baseline: baseline, policies: policies, panels: panels)
         sizes = baseline
     }
@@ -46,7 +46,7 @@ package struct StackResizeAllocation {
         return lower ... upper
     }
 
-    mutating func applyPreferences() {
+    package mutating func applyPreferences() {
         guard contract.panels.values.contains(where: { $0.preferred != nil }) else { return }
         var limits = sizes.indices.map { index -> ClosedRange<Int> in
             if let panel = contract.panels[index] { return panel.limits }
@@ -136,7 +136,7 @@ package struct StackResizeAllocation {
     }
 }
 
-extension LayoutPreference {
+package extension LayoutPreference {
     var minimumCells: Int {
         switch self {
         case let .fixed(value), let .flexible(value, _, _): max(0, min(4096, value))

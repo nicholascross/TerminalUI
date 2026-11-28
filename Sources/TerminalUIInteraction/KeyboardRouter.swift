@@ -5,44 +5,40 @@ package struct KeyboardRouter {
     private let states: WidgetStateStore
     private let focus: FocusManager
     private let tree: ElementTree
-    private let editor: EditorInteraction
-    private let collection: CollectionInteraction
-    private let shortcuts: MenuShortcutRouter
+    private let shortcuts: ScopeShortcutRouter
 
     package init(
         states: WidgetStateStore,
         focus: FocusManager,
         tree: ElementTree,
-        editor: EditorInteraction,
-        collection: CollectionInteraction,
-        shortcuts: MenuShortcutRouter,
+        shortcuts: ScopeShortcutRouter,
     ) {
         self.states = states
         self.focus = focus
         self.tree = tree
-        self.editor = editor
-        self.collection = collection
         self.shortcuts = shortcuts
     }
 
     package func handle(_ key: KeyEvent, in root: Element, theme: Theme) -> InteractionOutcome {
         let previousFocus = focus.focusedID
         focus.synchronize(root)
-        let result = handleKey(key, in: root, theme: theme)
-        if result == .repaint, previousFocus == focus.focusedID, let id = focus.focusedID {
-            return .viewport(id)
+        var repaintTarget: WidgetStateKey?
+        let result = handleKey(key, in: root, theme: theme, repaintTarget: &repaintTarget)
+        if result == .repaint, previousFocus == focus.focusedID, let repaintTarget {
+            return .repaint(.state(repaintTarget))
         }
         return .rebuild(result.action)
     }
 
-    private func handleKey(_ key: KeyEvent, in root: Element, theme: Theme) -> UIEventResult {
+    private func handleKey(_ key: KeyEvent, in root: Element, theme: Theme, repaintTarget: inout WidgetStateKey?) -> UIEventResult {
         let active = tree.modal(root) ?? root
         if let result = shortcuts.route(key, in: root, active: active) {
-            if case let .selectionChanged(id, _) = result.action,
-               tree.tabbedPanel(in: active, matching: { panel, header in
-                   header.controlID == id && tree.containsFocus(panel, id: focus.focusedID)
-               }) != nil {
-                focus.focusPanelAfterSelection(id)
+            if let action = result.action,
+               let group = tree.focusGroup(in: active, matching: { group, delegate, policy in
+                   guard let id = delegate.controlID else { return false }
+                   return policy.requestsFocusAfter(action, id) && tree.containsFocus(group, id: focus.focusedID)
+               }), let id = group.focusDelegate?.controlID {
+                focus.focusGroupAfterUpdate(id)
             }
             return result
         }
@@ -60,40 +56,42 @@ package struct KeyboardRouter {
         }
         if key == .escape, let id = active.modalID { return .rebuild(action: .dismissRequested(id)) }
         guard let control = controls.first(where: { $0.0 == focus.focusedID })?.1 else { return .rebuild(action: nil) }
-        if key == .down, let resultsID = control.menuResultsID {
-            focus.setFocus(resultsID)
+        if let binding = control.focusKeyActions.first(where: { $0.key == key }) {
+            focus.setFocus(binding.destination)
             return .rebuild(action: nil)
         }
         if let binding = control.keyActions.first(where: { $0.key == key }) {
-            if active.menuShortcutItems.contains(where: { $0.id == binding.actionID && $0.unavailableReason != nil }) {
+            if active.unavailableActionIDs.contains(binding.actionID) {
                 return .rebuild(action: nil)
             }
             return .rebuild(action: .activated(binding.actionID))
         }
         let result = handleControl(key, control: control, theme: theme)
-        if (key == .left || key == .right), result.action == .unhandledKey(key),
-           let panel = tree.tabbedPanel(in: active, matching: { panel, _ in tree.containsFocus(panel, id: focus.focusedID) }),
-           let header = panel.container?.header {
-            return handlePanelKey(key, header: header, theme: theme)
+        if result == .repaint { repaintTarget = control.stateKey }
+        if result.action == .unhandledKey(key),
+           let group = tree.focusGroup(in: active, matching: { group, _, policy in
+               policy.fallbackKeys.contains(key) && tree.containsFocus(group, id: focus.focusedID)
+           }), let delegate = group.focusDelegate, let policy = group.focusDelegation {
+            return handleDelegatedKey(key, delegate: delegate, policy: policy, theme: theme)
         }
         return result
     }
 
-    private func handlePanelKey(_ key: KeyEvent, header: Element, theme: Theme) -> UIEventResult {
-        let result = handleControl(key, control: header, theme: theme)
-        if case let .selectionChanged(id, _) = result.action { focus.focusPanelAfterSelection(id) }
+    private func handleDelegatedKey(
+        _ key: KeyEvent, delegate: Element, policy: ElementContainer.FocusDelegation, theme: Theme,
+    ) -> UIEventResult {
+        let result = handleControl(key, control: delegate, theme: theme)
+        if let action = result.action, let id = delegate.controlID, policy.requestsFocusAfter(action, id) {
+            focus.focusGroupAfterUpdate(id)
+        }
         return result
     }
 
     private func handleControl(_ key: KeyEvent, control: Element, theme: Theme) -> UIEventResult {
         switch control.kind {
-        case let .button(_, id):
-            if key == .enter || key == .character(" ") { return .rebuild(action: .activated(id)) }
-        case let .field(id, value, _, multiline):
-            if key == .enter, let submitID = control.submitID { return .rebuild(action: .activated(submitID)) }
-            return editor.handle(key, id: id, value: value, multiline: multiline)
-        case .list, .table:
-            return collection.handle(key, control: control)
+        case .surface:
+            return states.respond(to: .key(key), on: control, focused: true, theme: theme)
+                ?? .rebuild(action: .unhandledKey(key))
         case let .custom(widget):
             switch widget.respond(to: key, context: WidgetEventContext(focused: true, theme: theme)) {
             case .unhandled: return .rebuild(action: .unhandledKey(key))
@@ -101,21 +99,24 @@ package struct KeyboardRouter {
             case let .action(action): return .rebuild(action: action)
             }
         case let .container(container):
-            if let header = container.header { return handlePanelKey(key, header: header, theme: theme) }
+            if let delegate = control.focusDelegate, let policy = control.focusDelegation {
+                return handleDelegatedKey(key, delegate: delegate, policy: policy, theme: theme)
+            }
             guard container.viewport != nil, let stateID = control.stateKey else { break }
-            let step = max(1, states[stateID].viewport.height ?? 1)
+            let viewport = states[stateID].viewport
+            let step = max(1, viewport.resolved?.pageSize ?? 1)
+            let limit = viewport.resolved?.limit ?? 4096
+            let requested: Int
             switch key {
-            case .up: states[stateID].viewport.offset = max(0, (states[stateID].viewport.offset ?? 0) - 1)
-            case .down: states[stateID].viewport.offset = min(states[stateID].viewport.limit ?? 4096, (states[stateID].viewport.offset ?? 0) + 1)
-            case .pageUp: states[stateID].viewport.offset = max(0, (states[stateID].viewport.offset ?? 0) - step)
-            case .pageDown: states[stateID].viewport.offset = min(
-                    states[stateID].viewport.limit ?? 4096,
-                    (states[stateID].viewport.offset ?? 0) + step,
-                )
-            case .home: states[stateID].viewport.offset = 0
-            case .end: states[stateID].viewport.offset = states[stateID].viewport.limit ?? 0
+            case .up: requested = max(0, viewport.offset - 1)
+            case .down: requested = min(limit, viewport.offset + 1)
+            case .pageUp: requested = max(0, viewport.offset - step)
+            case .pageDown: requested = min(limit, viewport.offset + step)
+            case .home: requested = 0
+            case .end: requested = viewport.resolved?.limit ?? 0
             default: return .rebuild(action: .unhandledKey(key))
             }
+            states[stateID].viewport.requestedOffset = requested
             return .repaint
         default: break
         }

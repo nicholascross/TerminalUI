@@ -58,8 +58,8 @@ struct PanelTabConfiguration: PrimitiveView {
         var strip = Element.panelTabStrip(
             id: id, tabs: tabs.map { Tab(id: $0.id, title: $0.title) }, selection: selected, shortcutHints: hints,
         )
-        strip.selectionShortcuts = tabs.flatMap { tab in
-            tab.shortcuts.map { (key: $0, value: tab.id == selected ? nil : tab.id) }
+        strip.scopeKeyActions = tabs.flatMap { tab in
+            tab.shortcuts.map { ($0, tab.id == selected ? nil : .selectionChanged(id, tab.id)) }
         }
         return bound(strip, event: .selection, id: id, tracked: selection.tracksState) {
             selection.wrappedValue = $0

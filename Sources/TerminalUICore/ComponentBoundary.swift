@@ -29,6 +29,7 @@ package struct ElementBehavior {
     package let event: ElementBehaviorEvent
     package let controlID: String
     package var requiresRefresh = false
+    package var acceptsActivationObservers = false
     package var beforeInvoke: [@MainActor () -> Void] = []
     package let invoke: @MainActor (String?) -> Void
     package init(_ event: ElementBehaviorEvent, id: String, invoke: @escaping @MainActor (String?) -> Void) {

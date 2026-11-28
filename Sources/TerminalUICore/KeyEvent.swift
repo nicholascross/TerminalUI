@@ -35,3 +35,18 @@ extension KeyEvent {
         return key
     }
 }
+
+package extension KeyEvent {
+    /// Resolves movement within a nonempty, ordered range of items.
+    func navigationIndex(from index: Int, count: Int, pageSize: Int, horizontal: Bool = false) -> Int? {
+        switch self {
+        case .up where !horizontal, .left where horizontal: max(0, index - 1)
+        case .down where !horizontal, .right where horizontal: min(count - 1, index + 1)
+        case .pageUp: max(0, index - pageSize)
+        case .pageDown: min(count - 1, index + pageSize)
+        case .home: 0
+        case .end: count - 1
+        default: nil
+        }
+    }
+}

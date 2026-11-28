@@ -5,6 +5,64 @@ import Testing
 
 @MainActor
 struct TargetedRepaintTests {
+    @Test func `overlapping custom children hit in composition order`() {
+        let root = Element.layout(OverlapLayout(order: [1, 0]), children: [
+            .button("Front", id: "front"),
+            .button("Back", id: "back"),
+        ])
+        let engine = UIEngine()
+        #expect(engine.render(root, width: 20, height: 3)[0].contains("[Front]"))
+        _ = engine.handleMouseEvent(.init(.press, column: 2, row: 0))
+        _ = engine.repaintGrid(width: 20, height: 3)
+        #expect(engine.handleMouseEvent(.init(.release, column: 2, row: 0)).action == .activated("front"))
+    }
+
+    @Test func `targeted scroll recomposes overlapping custom siblings`() {
+        let root = Element.layout(OverlapLayout(order: [0, 1], secondColumn: 6), children: [
+            .scrollView(id: "scroll", content: .paragraph("first line\nsecond line\nthird line\nfourth line\nfifth line")),
+            .button("Front", id: "front"),
+        ])
+        let engine = UIEngine()
+        _ = engine.renderGrid(root, width: 24, height: 2)
+        _ = engine.handleMouseEvent(.init(.scrollDown, column: 1, row: 0))
+        let targeted = engine.repaintGrid(width: 24, height: 2)
+        #expect(targeted.lines[0].contains("[Front]"))
+        #expect(targeted == engine.renderGrid(root, width: 24, height: 2))
+    }
+
+    @Test(arguments: [false, true])
+    func `repaint targets keep control kinds with the same ID distinct`(keyboard: Bool) {
+        let root = Element.row([
+            .textField(id: "shared", value: "field").width(.fixed(8)).enabled(false),
+            .scrollView(id: "shared", content: .paragraph("one\ntwo\nthree\nfour")),
+        ])
+        let engine = UIEngine()
+        _ = engine.renderGrid(root, width: 20, height: 2)
+        if keyboard {
+            #expect(engine.handleEvent(.end, in: root) == .repaint)
+        } else {
+            _ = engine.handleMouseEvent(.init(.scrollDown, column: 10, row: 0))
+        }
+        let targeted = engine.repaintGrid(width: 20, height: 2)
+        #expect(targeted.lines[0].contains("three"))
+        #expect(targeted == engine.renderGrid(root, width: 20, height: 2))
+    }
+
+    @Test func `scrolling a wrapped list restores cells vacated by rows`() {
+        let rows = ["first\nwrapped\nthird line", "second", "third", "fourth", "last"].enumerated().map {
+            ListRow(id: String($0.offset), title: $0.element)
+        }
+        let root = Element.column([.list(id: "items", rows: rows, selection: nil, lineLimit: 3, rowSpacing: 1)])
+            .background(.blue)
+        let engine = UIEngine()
+        let initial = engine.renderGrid(root, width: 20, height: 4)
+        #expect(initial.lines[1].contains("wrapped"))
+        _ = engine.handleMouseEvent(.init(.scrollDown, column: 2, row: 0))
+        let targeted = engine.repaintGrid(width: 20, height: 4)
+        #expect(!targeted.lines[1].contains("wrapped"))
+        #expect(targeted == engine.renderGrid(root, width: 20, height: 4))
+    }
+
     @Test func `scrolling preserves unrelated widgets without drawing them again`() throws {
         let probe = RepaintProbe()
         let root = Element.panel(title: "Workspace", content: .row([
@@ -141,7 +199,7 @@ struct TargetedRepaintTests {
             .paragraph("Extra\nExtra\nExtra\nExtra"),
         ]))
         let modal = Element.container(.init(layout: .custom(InsetLayout()), children: [viewport],
-                                            modalID: "custom-modal", decoration: EdgeMarker())).width(.fill())
+                                            modalID: "custom-modal", decoration: .init(widget: EdgeMarker()))).width(.fill())
         let root = Element.row([.button("Back", id: "background").width(.fixed(8)), modal])
         let engine = UIEngine()
         let reference = UIEngine()
@@ -180,6 +238,22 @@ struct TargetedRepaintTests {
         _ = engine.repaintGrid(width: 10, height: 4)
         _ = engine.handleMouseEvent(press)
         #expect(engine.handleMouseEvent(release).action == nil)
+    }
+}
+
+private struct OverlapLayout: ElementLayout {
+    let order: [Int]
+    var secondColumn = 0
+
+    func sizeThatFits(_ proposal: LayoutProposal, subviews: [LayoutSubview]) -> WidgetSize {
+        .init(width: proposal.width ?? 20, height: proposal.height ?? 3)
+    }
+
+    func placeSubviews(in size: WidgetSize, subviews: [LayoutSubview]) -> [LayoutPlacement] {
+        order.map { index in
+            let column = index == 0 ? 0 : secondColumn
+            return .init(index: index, x: column, y: 0, size: .init(width: size.width - column, height: size.height))
+        }
     }
 }
 

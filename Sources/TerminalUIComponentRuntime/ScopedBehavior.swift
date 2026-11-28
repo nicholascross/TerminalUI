@@ -19,39 +19,43 @@ extension ComponentRuntime {
         value.focusValue = nil
         value.focusValueObservers.removeAll()
         switch element.kind {
-        case .button(let title, let id): value.kind = .button(title, scoped(id))
-        case .field(let id, let text, let placeholder, let multiline): value.kind = .field(scoped(id), text, placeholder, multiline)
-        case .list(let id, let rows, let selection):
-            value.kind = .list(scoped(id), rows.map { row in
-                guard let action = row.activationID, let local = element.localMenuActionIDs[action] else { return row }
-                return ListRow(id: row.id, title: row.title, isEnabled: row.isEnabled, activationID: scoped(local))
-            }, selection)
-        case .table(let id, let columns, let rows, let selection, let bordered): value.kind = .table(scoped(id), columns, rows, selection, bordered)
+        case .surface(var surface):
+            surface.id = surface.id.map(scoped)
+            surface.actionIDs = element.localActivationIDs.mapValues(scoped)
+            value.kind = .surface(surface)
         case .container(var container):
             if let id = container.modalID { container.modalID = scoped(id) }
             if let id = container.viewport?.id { container.viewport?.id = scoped(id) }
             value.kind = .container(container)
         case .custom(let widget):
             if let id = widget.id {
-                let actions = element.localMenuActionIDs.mapValues(scoped)
+                let actions = element.localActivationIDs.mapValues(scoped)
                 value.kind = .custom(ScopedWidget(base: widget, id: scoped(id), actions: actions))
             }
         default: break
         }
+        value.activationControlID = value.activationControlID.map(scoped)
         if let id = value.visibilityID { value.visibilityID = scoped(id) }
-        if let resize = value.panelResize, owner.descriptor != nil {
-            value.panelResize?.id = owner.identity + ":" + resize.id
+        if let resize = value.layoutResize, owner.descriptor != nil {
+            value.layoutResize?.id = owner.identity + ":" + resize.id
         }
-        if let id = value.menuResultsID { value.menuResultsID = scoped(id) }
-        if let id = value.submitID { value.submitID = scoped(element.localMenuActionIDs[id] ?? id) }
-        value.menuShortcutItems = element.menuShortcutItems.map { item in
-            let buttonID: String? = if case .button(_, let id) = element.kind { id } else { nil }
-            guard let local = element.localMenuActionIDs[item.id] ?? (item.id == buttonID ? buttonID : nil) else { return item }
-            return MenuItem(id: scoped(local), title: item.title, shortcut: item.shortcut,
-                            unavailableReason: item.unavailableReason, globalShortcuts: item.globalShortcuts)
+        value.focusKeyActions = element.focusKeyActions.map { ($0.key, scoped($0.destination)) }
+        if let id = value.submitID { value.submitID = scoped(element.localActivationIDs[id] ?? id) }
+        func scopeActivation(_ id: String) -> String {
+            guard let local = element.localActivationIDs[id] ?? (id == element.activationControlID ? id : nil) else { return id }
+            return scoped(local)
         }
+        value.scopeKeyActions = element.scopeKeyActions.map { binding in
+            let action: UIAction? = switch binding.action {
+            case let .activated(id): .activated(scopeActivation(id))
+            case let .selectionChanged(id, selection) where id == element.controlID: .selectionChanged(scoped(id), selection)
+            default: binding.action
+            }
+            return (binding.key, action)
+        }
+        value.unavailableActionIDs = Set(element.unavailableActionIDs.map(scopeActivation))
         value.keyActions = value.keyActions.map { binding in
-            (binding.key, scoped(element.localMenuActionIDs[binding.actionID] ?? binding.actionID), binding.hint)
+            (binding.key, scoped(element.localActivationIDs[binding.actionID] ?? binding.actionID), binding.hint)
         }
         for behavior in element.behaviors {
             let event: ElementBehaviorEvent
@@ -68,14 +72,13 @@ extension ComponentRuntime {
                 id = scoped(behavior.controlID)
             }
             var registration = behavior
-            if event == .activate, element.localMenuActionIDs.values.contains(behavior.controlID) {
-                registration.beforeInvoke = element.menuActivationObservers
+            if behavior.acceptsActivationObservers, let observers = element.activationObservers {
+                registration.beforeInvoke.append(contentsOf: observers)
             }
             owner.registrations[BehaviorAddress(event: event, id: id)] = registration
         }
         value.behaviors.removeAll()
-        value.menuActivationObservers.removeAll()
-        value.isCollectionMenu = false
+        value.activationObservers = nil
         return value
     }
 }

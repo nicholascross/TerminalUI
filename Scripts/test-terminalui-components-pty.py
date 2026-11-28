@@ -17,7 +17,7 @@ from pty_support import module_objects
 root = pathlib.Path(__file__).resolve().parent.parent
 os.chdir(root)
 bin_path = subprocess.check_output(['swift', 'build', '--show-bin-path'], text=True).strip()
-modules = ['CTerminalSupport', 'TerminalUICore', 'TerminalUIText', 'TerminalUIInput',
+modules = ['CTerminalSupport', 'TerminalUICore', 'TerminalUIInput',
            'TerminalUILayoutEngine', 'TerminalUIInteraction', 'TerminalUIRendering',
            'TerminalUIRuntime', 'TerminalUI', 'TerminalUIComponentRuntime']
 objects = module_objects(bin_path, modules)

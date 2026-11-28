@@ -1,5 +1,3 @@
-import TerminalUICore
-
 /// Retains a bounded working set across scrolls, evicting the least recently used layout.
 package final class TextLayoutCache {
     struct Key: Hashable {

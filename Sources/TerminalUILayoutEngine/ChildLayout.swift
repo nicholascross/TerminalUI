@@ -4,7 +4,7 @@ import TerminalUICore
 package struct ChildLayout {
     struct Resize {
         let strategy: any ResizableElementLayout
-        let panels: [Int: StackPanelResize]
+        let panels: [Int: StackChildResize]
         let previous: StackResizeAllocation?
 
         func plan(_ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?)
@@ -24,6 +24,13 @@ package struct ChildLayout {
         return strategy.sizeThatFits(proposal, subviews: subviews)
     }
 
+    package func sizeThatFits(width: Int) -> WidgetSize {
+        if let layout = strategy as? any ContainerLayout, resize == nil {
+            return layout.sizeThatFits(width: width, subviews: subviews)
+        }
+        return sizeThatFits(LayoutProposal(width: width))
+    }
+
     package func place(in size: WidgetSize) -> (placements: [LayoutPlacement], resize: StackResizeAllocation?) {
         if let resize {
             let plan = resize.plan(LayoutProposal(width: size.width, height: size.height), subviews: subviews, alignment: alignment)
@@ -34,60 +41,58 @@ package struct ChildLayout {
 }
 
 package extension LayoutNode {
-    /// Component boundaries preserve a panel’s relationship to the containing stack.
-    var resizablePanel: LayoutNode? {
-        if element.panelResize != nil { return self }
-        if case .boundary = element.kind, let child = children.first, child.element.isVisible { return child.resizablePanel }
+    /// Component boundaries preserve a child’s relationship to its parent layout.
+    var resizableChild: LayoutNode? {
+        guard element.isVisible else { return nil }
+        if element.layoutResize != nil { return self }
+        if case .boundary = element.kind, let child = children.first, child.element.isVisible { return child.resizableChild }
         return nil
     }
 
     func resizeDecoration(vertical: Bool) -> Int {
         let insets = element.insets
         let padding = vertical ? insets.top + insets.bottom : insets.leading + insets.trailing
-        let inner = if case .boundary = element.kind { children[0].resizeDecoration(vertical: vertical) } else { 2 }
+        let inner: Int
+        if case .boundary = element.kind {
+            inner = children[0].resizeDecoration(vertical: vertical)
+        } else if let decoration = element.container?.decorationInsets {
+            inner = vertical ? decoration.top + decoration.bottom : decoration.leading + decoration.trailing
+        } else {
+            inner = 0
+        }
         return min(4096, padding + inner)
     }
 }
 
 package extension LayoutMeasurer {
-    /// Raw rows and columns offer width-based measurement until panel resizing needs negotiated sizing.
+    /// Width-based strategies can switch to negotiated sizing for an active resize allocation.
     func childLayout(
         _ layout: ElementContainer.Layout, of node: LayoutNode, theme: Theme, negotiatedOnly: Bool = false,
     ) -> ChildLayout? {
-        let strategy: any ElementLayout
-        let resizable: (any ResizableElementLayout)?
+        guard case let .custom(strategy) = layout else { return nil }
+        let resizable = strategy as? any ResizableElementLayout
+        let contract = strategy as? any ContainerLayout
         let alignment = node.element.alignment
-        let children: [LayoutNode]
-        switch layout {
-        case let .custom(custom):
-            strategy = custom
-            resizable = custom as? any ResizableElementLayout
-            children = node.children.filter(\.element.isVisible)
-        case let .stack(axis, spacing):
-            strategy = RawStackLayout(axis: axis, spacing: spacing)
-            resizable = StackLayout(axis: axis, spacing: spacing, alignment: alignment ?? .leading)
-            children = node.children.filter(\.element.isVisible)
-        default: return nil
-        }
+        let children = contract?.preservesChildSlots == true ? node.children : node.children.filter(\.element.isVisible)
         var resize: ChildLayout.Resize?
         if let resizable {
             let vertical = resizable.resizeAxis == .vertical
-            var panels: [Int: StackPanelResize] = [:]
+            var panels: [Int: StackChildResize] = [:]
             for (index, child) in children.enumerated() {
-                guard let panel = child.resizablePanel?.element.panelResize, panel.edge.vertical == vertical else { continue }
-                panels[index] = StackPanelResize(panel: panel, policy: preference(of: child, vertical: vertical, theme: theme),
-                                                 decoration: child.resizeDecoration(vertical: vertical), preferred: panelSize(panel.stateKey))
+                guard let request = child.resizableChild?.element.layoutResize, request.edge.vertical == vertical else { continue }
+                panels[index] = StackChildResize(resize: request, policy: preference(of: child, vertical: vertical, theme: theme),
+                                                 decoration: child.resizeDecoration(vertical: vertical), preferred: preferredLayoutSize(request.stateKey))
             }
             if !panels.isEmpty {
-                resize = ChildLayout.Resize(strategy: resizable, panels: panels, previous: node.panelResizeAllocation)
+                resize = ChildLayout.Resize(strategy: resizable, panels: panels, previous: node.resizeAllocation)
             }
         }
         let subviews: [LayoutSubview]
-        if case .stack = layout, resize == nil {
+        if contract?.usesRawChildSizing == true, resize == nil {
             guard !negotiatedOnly else { return nil }
             subviews = rawSubviews(children, theme: theme)
         } else {
-            subviews = self.subviews(for: children, theme: theme)
+            subviews = self.subviews(for: children, theme: theme, measuresAtWidth: contract != nil)
         }
         return ChildLayout(strategy: strategy, children: children, subviews: subviews, alignment: alignment, resize: resize)
     }
