@@ -6,14 +6,15 @@ import TerminalUILayoutEngine
 struct FramePainter {
     let tree: ElementTree
     let placement: FramePlacement
-    let panelResizingEnabled: Bool
+    let pointerMotionEnabled: Bool
     let backdropFaintEnabled: Bool
     let statistics: RenderingStatistics
     let environment: RenderEnvironment
 
-    func paint(_ root: LayoutNode, canvas: inout Canvas, repaintPath: ArraySlice<LayoutNode>?) {
+    func paint(_ root: LayoutNode, canvas: inout Canvas, repaintPath: ArraySlice<LayoutNode>?, restoringAllocation: Bool = false) {
         let bounds = MouseRect(column: 0, row: 0, width: canvas.width, height: canvas.height)
-        let scope = PaintScope(clip: bounds, blankStyle: environment.theme.normal, repaintPath: repaintPath)
+        let scope = PaintScope(clip: bounds, blankStyle: environment.theme.normal, repaintPath: repaintPath,
+                               restoringAllocation: restoringAllocation)
         paint(root, in: bounds, canvas: &canvas, scope: scope)
     }
 
@@ -32,19 +33,24 @@ struct FramePainter {
         let descendantStyle = inherited.merging(element.styleOverride)
         let paintsBackground = element.styleOverride.background != nil
         let blankStyle = paintsBackground ? descendantStyle.applying(to: theme.normal) : scope.blankStyle
-        let restoresDamage = scope.repaintPath?.count == 1 && (node.customPlacements != nil || element.container == nil)
+        let restoresDamage = scope.repaintPath?.count == 1
+            && (scope.restoringAllocation || node.customPlacements != nil || element.container == nil)
         if !scope.descendsToRepaintTarget, paintsBackground || restoresDamage {
             canvas.fill(x: rect.column, y: rect.row, width: width, height: height,
                         style: blankStyle)
         }
         let content = rect.inset(by: element.insets)
+        if element.viewport == nil { node.discardPlacementIfSizeChanged(to: content.size) }
         guard content.width > 0, content.height > 0 else { return }
         let active = scope.enabled && element.isEnabled
         let bounds = scope.terminalBounds(of: content)
         let clip = scope.clip.intersecting(bounds)
         node.mouse = MouseGeometry(bounds: bounds, clip: clip, enabled: active)
         let intersectsViewport = content.row < canvas.visibleRows.upperBound && content.row + content.height > canvas.visibleRows.lowerBound
-        guard intersectsViewport || placement.containsTarget(node) else { return }
+        guard intersectsViewport || node.isOnCapturedPath || placement.containsTarget(node) else {
+            placement.resolveParticipation(in: node, size: content.size)
+            return
+        }
         let context = ElementPaintContext(element: element, theme: theme, inherited: inherited, active: active,
                                           focusedID: focusedID, content: content,
                                           selectionOwner: active && placement.tracksTextSource(for: element) ? ObjectIdentifier(node) : nil)
@@ -89,9 +95,6 @@ struct FramePainter {
         targeted: Bool, canvas: inout Canvas,
     ) {
         let placed = placement.content(layout, of: node, size: context.content.size)
-        if case let .custom(strategy) = layout, (strategy as? any ContainerLayout)?.hasOrderedDisjointPlacements != true {
-            node.customPlacements = placed.children
-        }
         let repaintTarget = children.repaintPath?.first
         for child in placed.unplaced where repaintTarget == nil || child === repaintTarget { child.mouse = nil }
         switch layout {
@@ -99,7 +102,7 @@ struct FramePainter {
             paintOverlay(placed, context: context, children: children, targeted: targeted, canvas: &canvas)
         default:
             for child in placed.children { paint(child, context: context, scope: children, canvas: &canvas) }
-            if panelResizingEnabled, context.active, let resize = placed.resize {
+            if pointerMotionEnabled, context.active, let resize = placed.resize {
                 paintResizeHandles(node, children: placed.resizeChildren, allocation: resize,
                                    context: context, scope: children, canvas: &canvas)
             }

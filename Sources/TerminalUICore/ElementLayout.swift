@@ -89,6 +89,8 @@ package protocol ContainerLayout: ElementLayout {
     var usesRawChildSizing: Bool { get }
     /// Ordered, disjoint placements need no extra paint-order walk or overlap check.
     var hasOrderedDisjointPlacements: Bool { get }
+    /// Every visible slot is assigned a rectangle, possibly of zero size.
+    var placesAllVisibleChildren: Bool { get }
     var measurementKey: AnyHashable? { get }
     func sizeThatFits(width: Int, subviews: [LayoutSubview]) -> WidgetSize
     func sizing(subviews: [LayoutSubview], insets: Insets) -> (width: LayoutPreference, height: LayoutPreference)
@@ -98,6 +100,7 @@ package extension ContainerLayout {
     var preservesChildSlots: Bool { false }
     var usesRawChildSizing: Bool { false }
     var hasOrderedDisjointPlacements: Bool { false }
+    var placesAllVisibleChildren: Bool { false }
     var measurementKey: AnyHashable? { nil }
     func sizeThatFits(width: Int, subviews: [LayoutSubview]) -> WidgetSize {
         sizeThatFits(LayoutProposal(width: width), subviews: subviews)
@@ -109,7 +112,7 @@ package extension ContainerLayout {
 
 /// A layout can opt into the engine's resize capture by returning a shared plan and allocation.
 package protocol ResizableElementLayout: ElementLayout {
-    var resizeAxis: StackLayout.Axis { get }
+    var resizesVertically: Bool { get }
     func planResize(
         _ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?,
         panels: [Int: StackChildResize], previous: StackResizeAllocation?,

@@ -35,7 +35,11 @@ public struct MouseEvent: Equatable, Sendable {
     }
 
     package func translated(column: Int, row: Int) -> Self {
-        Self(kind, column: self.column - column, row: self.row - row, button: button,
+        func offset(_ value: Int, by origin: Int) -> Int {
+            let (local, overflow) = value.subtractingReportingOverflow(origin)
+            return overflow ? (origin > 0 ? Int.min : Int.max) : local
+        }
+        return Self(kind, column: offset(self.column, by: column), row: offset(self.row, by: row), button: button,
              shift: shift, alt: alt, control: control)
     }
 }

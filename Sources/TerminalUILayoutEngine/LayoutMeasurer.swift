@@ -3,10 +3,13 @@ import TerminalUICore
 package struct LayoutMeasurer {
     private let resources: SurfaceResources
     let preferredLayoutSize: (WidgetStateKey) -> Int?
+    private let surfaceState: (WidgetStateKey) -> SurfaceState
 
-    package init(resources: SurfaceResources = SurfaceResources(), preferredLayoutSize: @escaping (WidgetStateKey) -> Int? = { _ in nil }) {
+    package init(resources: SurfaceResources = SurfaceResources(), preferredLayoutSize: @escaping (WidgetStateKey) -> Int? = { _ in nil },
+                 surfaceState: @escaping (WidgetStateKey) -> SurfaceState = { _ in SurfaceState() }) {
         self.resources = resources
         self.preferredLayoutSize = preferredLayoutSize
+        self.surfaceState = surfaceState
     }
 
     package func measure(_ node: LayoutNode, width: Int, theme: Theme) -> (Int, Int) {
@@ -32,7 +35,8 @@ package struct LayoutMeasurer {
         switch element.kind {
         case let .surface(surface):
             let context = SurfaceMeasureContext(width: available, theme: theme, enabled: element.isEnabled, resources: resources,
-                                                tracksTextSource: resources.tracksSelectableText && element.isTextSelectable)
+                                                tracksTextSource: resources.tracksSelectableText && element.isTextSelectable,
+                                                state: surface.stateKey.map(surfaceState) ?? SurfaceState())
             let size = UIEvaluationPhase.perform("measurement") { surface.content.measure(context, memo: &node.surfaceMemo) }
             measured = (size.width, size.height)
         case .component: preconditionFailure("Resolve components with ComponentApplication before rendering")

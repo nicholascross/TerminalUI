@@ -43,7 +43,7 @@ public final class TerminalHost {
     public init(configuration: TerminalConfiguration = .init(), theme: Theme = .init()) {
         self.configuration = configuration
         engine = UIEngine(theme: theme, textSelectionEnabled: configuration.mouseSelectionEnabled,
-                          panelResizingEnabled: configuration.mouseMotionEnabled, backdropFaintEnabled: configuration.extendedAttributes)
+                          pointerMotionEnabled: configuration.mouseMotionEnabled, backdropFaintEnabled: configuration.extendedAttributes)
     }
 
     /// Allows interaction tests to share the engine used by programmatic focus requests.
@@ -196,7 +196,9 @@ public final class TerminalHost {
     public func preview(_ source: any TerminalPresentationSource, width: Int = 80, height: Int = 24) -> [String] {
         inputSize = TerminalSize(columns: width, rows: height)
         _ = currentView(source)
-        return engine.repaintGrid(width: width, height: height).lines
+        let frame = engine.repaintGrid(width: width, height: height)
+        publishFocus(to: source)
+        return frame.lines
     }
 
     private func currentView(_ source: any TerminalPresentationSource) -> Element {
@@ -231,7 +233,9 @@ public final class TerminalHost {
         guard needsRepaint || source.hasPendingUpdates, size.columns > 0, size.rows > 0 else { return nil }
         _ = currentView(source)
         needsRepaint = false
-        return engine.repaintGrid(width: size.columns, height: size.rows)
+        let frame = engine.repaintGrid(width: size.columns, height: size.rows)
+        publishFocus(to: source)
+        return frame
     }
 
     func handleInput(_ event: KeyEvent, application: any TerminalApplication) {
@@ -325,8 +329,8 @@ public final class TerminalHost {
         deliver(.resized(size), to: source)
         let clock = ContinuousClock()
         var escapeDeadline = EscapeDeadline(clock: clock, milliseconds: configuration.escapeTimeoutMilliseconds)
-        let selectionScrollInterval = Duration.milliseconds(60)
-        var nextSelectionScroll: ContinuousClock.Instant?
+        let pointerTickInterval = Duration.milliseconds(60)
+        var nextPointerTick: ContinuousClock.Instant?
 
         while !stopped, !Task.isCancelled, !session.terminationRequested {
             if let request = commandRequest {
@@ -339,7 +343,7 @@ public final class TerminalHost {
                 output.invalidate()
                 decoder = InputDecoder(pasteLimit: configuration.pasteLimit)
                 escapeDeadline = EscapeDeadline(clock: clock, milliseconds: configuration.escapeTimeoutMilliseconds)
-                nextSelectionScroll = nil
+                nextPointerTick = nil
                 let resumedSize = try session.size()
                 if resumedSize != size {
                     size = resumedSize
@@ -384,18 +388,23 @@ public final class TerminalHost {
                     handleInput(event, source: source)
                 }
             }
-            if engine.canAutoscrollSelection {
+            if engine.wantsPointerTick {
                 let now = clock.now
-                if let next = nextSelectionScroll {
+                if let next = nextPointerTick {
                     if now >= next {
-                        if engine.autoscrollSelection() { needsRepaint = true }
-                        nextSelectionScroll = now.advanced(by: selectionScrollInterval)
+                        if let result = engine.tickPointer() {
+                            needsRepaint = true
+                            if case let .rebuild(action) = result {
+                                if let action { deliver(action, to: source) } else { invalidate() }
+                            }
+                        }
+                        nextPointerTick = now.advanced(by: pointerTickInterval)
                     }
                 } else {
-                    nextSelectionScroll = now.advanced(by: selectionScrollInterval)
+                    nextPointerTick = now.advanced(by: pointerTickInterval)
                 }
             } else {
-                nextSelectionScroll = nil
+                nextPointerTick = nil
             }
         }
     }

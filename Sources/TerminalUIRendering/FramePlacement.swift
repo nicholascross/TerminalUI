@@ -2,14 +2,6 @@ import TerminalUICore
 import TerminalUIInteraction
 import TerminalUILayoutEngine
 
-struct ContentPlacement {
-    var children: [ChildPlacement] = []
-    var unplaced: [LayoutNode] = []
-    var resize: StackResizeAllocation?
-    var resizeChildren: [LayoutNode] = []
-    var backdrop: ElementContainer.LayerPresentation.Backdrop?
-}
-
 struct ViewportPlacement {
     let content: MouseRect
     let scroll: ResolvedViewport
@@ -29,7 +21,6 @@ final class FramePlacement {
     private let root: LayoutNode
     private let states: WidgetStateStore
     private let targetID: String?
-    private var contentOnRevealPath: [ObjectIdentifier: ContentPlacement] = [:]
     private var viewportsOnRevealPath: [ObjectIdentifier: ViewportPlacement] = [:]
     var preparedSurfaces: [ObjectIdentifier: PreparedSurface] = [:]
 
@@ -63,7 +54,22 @@ final class FramePlacement {
     }
 
     func content(_ layout: ElementContainer.Layout, of node: LayoutNode, size: WidgetSize) -> ContentPlacement {
-        contentOnRevealPath[ObjectIdentifier(node)] ?? placeContent(layout, of: node, size: size)
+        if let retained = node.placement(at: size) { return retained }
+        let resolved = placeContent(layout, of: node, size: size)
+        node.remember(resolved, at: size)
+        return resolved
+    }
+
+    /// Clipped branches with conditional layouts still establish their logical children.
+    /// Resolve only the allocations needed to reach those layouts.
+    func resolveParticipation(in node: LayoutNode, size: WidgetSize) {
+        guard node.requiresParticipationPlacement, size.width > 0, size.height > 0 else { return }
+        let layout = node.element.container?.layout ?? .fill
+        let contentSize = node.element.viewport.map { viewport($0, layout: layout, of: node, size: size).content.size } ?? size
+        let placed = content(layout, of: node, size: contentSize)
+        for child in placed.children where child.node.requiresParticipationPlacement {
+            resolveParticipation(in: child.node, size: child.rect.inset(by: child.node.element.insets).size)
+        }
     }
 
     func surface(_ surface: SurfaceElement, of node: LayoutNode, size: WidgetSize) -> any ResolvedSurface {
@@ -109,7 +115,6 @@ final class FramePlacement {
         let bounds: RevealBounds?
         if targetID != viewport.id, !states.manuallyScrolled.contains(viewport.stateKey), containsTarget(node) {
             let placed = content(layout, of: node, size: WidgetSize(width: width, height: height))
-            contentOnRevealPath[ObjectIdentifier(node)] = placed
             bounds = reveal(in: placed)
             if let bounds { offset = bounds.revealedOffset(from: offset, height: size.height, limit: limit) }
         } else {
@@ -156,7 +161,6 @@ final class FramePlacement {
 
     private func revealContent(_ layout: ElementContainer.Layout, of node: LayoutNode, size: WidgetSize) -> RevealBounds? {
         let placed = content(layout, of: node, size: size)
-        contentOnRevealPath[ObjectIdentifier(node)] = placed
         return reveal(in: placed)
     }
 

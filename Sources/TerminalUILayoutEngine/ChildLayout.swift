@@ -76,7 +76,7 @@ package extension LayoutMeasurer {
         let children = contract?.preservesChildSlots == true ? node.children : node.children.filter(\.element.isVisible)
         var resize: ChildLayout.Resize?
         if let resizable {
-            let vertical = resizable.resizeAxis == .vertical
+            let vertical = resizable.resizesVertically
             var panels: [Int: StackChildResize] = [:]
             for (index, child) in children.enumerated() {
                 guard let request = child.resizableChild?.element.layoutResize, request.edge.vertical == vertical else { continue }

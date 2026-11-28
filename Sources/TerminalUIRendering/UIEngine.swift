@@ -30,7 +30,7 @@ public final class UIEngine {
     }
 
     package init(
-        theme: Theme = .init(), textSelectionEnabled: Bool, panelResizingEnabled: Bool = true, backdropFaintEnabled: Bool = true,
+        theme: Theme = .init(), textSelectionEnabled: Bool, pointerMotionEnabled: Bool = true, backdropFaintEnabled: Bool = true,
     ) {
         self.theme = theme
         let tree = ElementTree()
@@ -41,17 +41,20 @@ public final class UIEngine {
         self.states = states
         keyboard = KeyboardRouter(states: states, focus: focus, tree: tree,
                                   shortcuts: ScopeShortcutRouter())
-        pointer = PointerRouter(states: states, focus: focus, tree: tree)
-        let measurement = LayoutMeasurer(resources: states.resources, preferredLayoutSize: { states[$0].preferredLayoutSize })
+        pointer = PointerRouter(states: states, focus: focus, tree: tree, motionEnabled: pointerMotionEnabled)
+        let measurement = LayoutMeasurer(resources: states.resources, preferredLayoutSize: { states[$0].preferredLayoutSize },
+                                         surfaceState: { states[$0].surface })
         renderer = FrameRenderer(states: states, tree: tree, measurement: measurement,
-                                 panelResizingEnabled: panelResizingEnabled, backdropFaintEnabled: backdropFaintEnabled)
+                                 pointerMotionEnabled: pointerMotionEnabled, backdropFaintEnabled: backdropFaintEnabled)
     }
 
     /// Focuses an enabled, visible control in the active tree. Returns false if it cannot receive focus.
     @discardableResult
     public func focus(_ id: String, in root: Element) -> Bool {
-        synchronizeFocus(root)
-        guard focusManager.requestFocus(id, in: root) else { return false }
+        resolvePendingLayout()
+        let navigation = renderer.navigationRoot(for: root)
+        synchronizeFocus(navigation)
+        guard focusManager.requestFocus(id, in: navigation) else { return false }
         cancelPointerPress()
         states.resumeAutomaticVisibility()
         renderer.invalidate()
@@ -82,12 +85,13 @@ public final class UIEngine {
 
     /// Handles input and identifies changes that can reuse the retained tree.
     public func handleEvent(_ key: KeyEvent, in root: Element) -> UIEventResult {
-        let cancelledCapture = key == .escape && pointer.hasResizeCapture
+        let cancelledCapture = key == .escape && pointer.captureConsumesEscape
         cancelPointerPress()
         if cancelledCapture { return .repaint }
+        resolvePendingLayout()
         states.resumeAutomaticVisibility()
         renderer.invalidateGeometry()
-        return apply(keyboard.handle(key, in: root, theme: theme))
+        return apply(keyboard.handle(key, in: renderer.navigationRoot(for: root), theme: theme))
     }
 
     /// Routes mouse input against the current rendered tree. Render again after geometry-changing input.
@@ -104,7 +108,7 @@ public final class UIEngine {
         let outcome = pointer.handle(mouse, geometry: geometry, theme: theme)
         if case let .textSelection(copy?) = outcome, !copy.isEmpty { copySelection(copy) }
         let result = apply(outcome)
-        if case let .invalidateLayout(_, callback?) = outcome { commit(callback) }
+        if case let .invalidateLayout(_, callback?, _) = outcome { commit(callback) }
         return result
     }
 
@@ -119,29 +123,51 @@ public final class UIEngine {
     }
 
     package func updateTree(_ element: Element) {
-        synchronizeFocus(element, preservingSelection: true)
+        let root = renderer.updateTree(element)
+        synchronizeFocus(renderer.navigationRoot(for: element), preservingSelection: true)
         states.evictInactive(excluding: Set(tree.stateKeys(element)))
-        pointer.reconcileSelection(in: renderer.updateTree(element))
+        pointer.reconcileSelection(in: root)
     }
 
     /// Paints the current tree without reconciling elements or invalidating measurements.
     package func repaintGrid(width: Int, height: Int) -> CellGrid {
         let size = WidgetSize(width: width, height: height)
-        if let restored = pointer.resize(to: size) { renderer.invalidateLayout(at: restored) }
+        _ = apply(pointer.resize(to: size))
         renderedSize = size
-        func paint() -> CellGrid {
+        var captureOutcome = InteractionOutcome.unchanged
+        var changedNavigation: Element?
+        func paint(notifyCapture: Bool) -> CellGrid {
             renderer.renderGrid(width: width, height: height,
                                 environment: RenderEnvironment(theme: theme, focusedID: focusedID)) { geometry in
-                if let geometry { pointer.refreshScrolledSelection(in: geometry) }
+                if notifyCapture {
+                    changedNavigation = renderer.changedNavigationAfterPlacement()
+                    if let changedNavigation, let root = geometry?.root {
+                        pointer.reconcileSelection(in: root, navigation: changedNavigation)
+                    }
+                    captureOutcome = pointer.geometryDidResolve(geometry)
+                }
                 return pointer.textSelection
             }
         }
-        let frame = paint()
-        if let restored = pointer.validateResizeDrag(in: renderer.geometry) {
-            renderer.invalidateLayout(at: restored)
-            return paint()
+        let frame = paint(notifyCapture: true)
+        var captureChanged = false
+        if case .unchanged = captureOutcome {} else {
+            _ = apply(captureOutcome)
+            captureChanged = true
         }
-        return frame
+        var focusChanged = false
+        if let changedNavigation, focusManager.validatePlacement(changedNavigation) {
+            states.resumeAutomaticVisibility()
+            _ = apply(pointer.cancelPress(preservingSelection: true))
+            renderer.invalidate()
+            focusChanged = true
+        }
+        return captureChanged || focusChanged ? paint(notifyCapture: false) : frame
+    }
+
+    private func resolvePendingLayout() {
+        guard renderer.hasLayoutDamage, let size = renderedSize else { return }
+        _ = repaintGrid(width: size.width, height: size.height)
     }
 
     /// Refreshes input geometry without consuming the host's pending output frame.
@@ -154,14 +180,15 @@ public final class UIEngine {
         _ = repaintGrid(width: width, height: height)
     }
 
-    package var canAutoscrollSelection: Bool {
-        renderer.geometry != nil && pointer.canAutoscrollSelection
+    package var wantsPointerTick: Bool {
+        renderer.geometry.map { pointer.wantsTick(in: $0) } ?? false
     }
 
-    package func autoscrollSelection() -> Bool {
-        guard renderer.geometry != nil, case let .repaint(target) = pointer.autoscrollSelection() else { return false }
-        _ = apply(.repaint(target))
-        return true
+    package func tickPointer() -> UIEventResult? {
+        guard let geometry = renderer.geometry else { return nil }
+        let outcome = pointer.tick(in: geometry)
+        if case .unchanged = outcome { return nil }
+        return apply(outcome)
     }
 
     private func apply(_ outcome: InteractionOutcome) -> UIEventResult {
@@ -170,7 +197,7 @@ public final class UIEngine {
         case let .repaint(target): renderer.repaint(target)
         case .rebuild: renderer.invalidate()
         case .textSelection: renderer.repaintTextSelection()
-        case let .invalidateLayout(node, _): renderer.invalidateLayout(at: node)
+        case let .invalidateLayout(target, _, _): renderer.invalidateLayout(for: target)
         }
         return outcome.event
     }
@@ -178,13 +205,11 @@ public final class UIEngine {
     private func synchronizeFocus(_ root: Element, preservingSelection: Bool = false) {
         if focusManager.synchronize(root) {
             states.resumeAutomaticVisibility()
-            if let restored = pointer.cancelPress(preservingSelection: preservingSelection) {
-                renderer.invalidateLayout(at: restored)
-            }
+            _ = apply(pointer.cancelPress(preservingSelection: preservingSelection))
         }
     }
 
     package func cancelPointerPress() {
-        if let restored = pointer.cancelPress() { renderer.invalidateLayout(at: restored) }
+        _ = apply(pointer.cancelPress())
     }
 }

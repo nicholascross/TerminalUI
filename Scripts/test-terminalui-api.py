@@ -69,18 +69,34 @@ let package = Package(name: "ExternalConsumers", dependencies: [
     (package / 'Sources/EngineConsumer/Main.swift').write_text('''import TerminalUIEngine
 struct Widget: TerminalUIEngine.CustomWidget {
     var id: String? { "widget" }
-    var isFocusable: Bool { false }
+    var isFocusable: Bool { true }
     func measure(context: WidgetMeasureContext) -> WidgetSize { .init(width: 6, height: 1) }
     func draw(in canvas: inout Canvas, context: WidgetDrawContext) { canvas.write("engine", x: 0, y: 0, style: context.style) }
+    func respond(to key: KeyEvent, context: WidgetEventContext) -> WidgetResponse {
+        key == .enter ? .action(.activated("widget")) : .unhandled
+    }
+}
+struct OneChild: ElementLayout {
+    func sizeThatFits(_ proposal: LayoutProposal, subviews: [LayoutSubview]) -> WidgetSize {
+        subviews[0].sizeThatFits(proposal)
+    }
+    func placeSubviews(in size: WidgetSize, subviews: [LayoutSubview]) -> [LayoutPlacement] {
+        [.init(index: 0, x: 1, y: 0, size: subviews[0].sizeThatFits(.init(width: size.width)))]
+    }
 }
 @MainActor final class Legacy: TerminalUIEngine.TerminalApplication {
-    func view() -> TerminalUIEngine.Element { .custom(Widget()) }
+    func view() -> TerminalUIEngine.Element { .layout(OneChild(), children: [.custom(Widget())]) }
     func handle(_ action: UIAction) {}
 }
 @main struct Main {
     @MainActor static func main() {
-        let source = LegacyApplicationPresentation(Legacy())
-        precondition(TerminalHost().preview(source)[0].contains("engine"))
+        let app = Legacy()
+        let source = LegacyApplicationPresentation(app)
+        precondition(TerminalHost().preview(source)[0].hasPrefix(" engine"))
+        let engine = UIEngine()
+        let root = app.view()
+        precondition(engine.render(root, width: 20, height: 2)[0].hasPrefix(" engine"))
+        precondition(engine.handle(.enter, in: root) == .activated("widget"))
         var decoder = TerminalUIEngine.InputDecoder()
         precondition(decoder.feed([13]) == [.enter])
     }
@@ -159,3 +175,31 @@ import TerminalUIChroma
             if forbidden.fullmatch(fragment['spelling']) and fragment.get('preciseIdentifier', '').startswith(('s:14TerminalUICore', 's:17TerminalUIRuntime', 's:19TerminalUIRendering', 's:15TerminalUIInput')):
                 raise AssertionError(symbol['pathComponents'])
     print(f'Public symbol graph: {len(graph["symbols"])} declarations inspected without excluded engine types')
+
+    # Compile unchanged implementation bodies in a different module with package access,
+    # and execute them beside the built-ins against the same engine objects.
+    implementations = package / 'RelocatedComponents'
+    implementations.mkdir()
+    core = root / 'Sources' / 'TerminalUICore'
+    paths = sorted((core / 'Widgets').glob('*.swift')) + [core / name for name in ['RawStackLayout.swift', 'StackLayout.swift']]
+    sources = []
+    for original in paths:
+        copy = implementations / original.name
+        copy.write_text('import TerminalUICore\n' + original.read_text())
+        sources.append(str(copy))
+    fixture = root / 'Tests/Fixtures/PackageComponentConsumer/Main.swift'
+    compile_components = compiler.copy()
+    compile_components.remove('-typecheck')
+    compile_components[compile_components.index('BoundaryConsumer')] = 'RelocatedComponents'
+    engine_link = bin_path / 'EngineConsumer.product' / 'Objects.LinkFileList'
+    objects = [name for name in engine_link.read_text().splitlines() if '/EngineConsumer.build/' not in name]
+    executable = implementations / 'probe'
+    run(compile_components + ['-package-name', 'terminalui', *sources, str(fixture), *objects, '-o', str(executable)])
+    run([str(executable)])
+    print(f'Package extension boundary: {len(sources)} relocated source files compiled and executed with frame, input and work-count parity')
+
+    denied = implementations / 'Denied.swift'
+    denied.write_text('import TerminalUICore\nlet extensionPoint: (any ElementSurface)? = nil\n')
+    result = subprocess.run(compiler + [str(denied)], text=True, capture_output=True)
+    assert result.returncode != 0 and "cannot find type 'ElementSurface'" in result.stderr, result.stderr
+    print('Independent package: public widget/layout paths work and the package surface contract is inaccessible')

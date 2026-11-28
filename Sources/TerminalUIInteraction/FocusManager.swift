@@ -35,6 +35,19 @@ package final class FocusManager {
         return true
     }
 
+    /// A new allocation can remove a focused branch or change the active modal.
+    /// Pending focus delegation still belongs to the next declaration update.
+    package func validatePlacement(_ root: Element) -> Bool {
+        let modal = tree.modal(root)
+        let controls = tree.focusables(modal ?? root)
+        guard (modal != nil) != modalActive || (focusedID != nil && !controls.contains(where: { $0.0 == focusedID }))
+            || (focusedID == nil && !controls.isEmpty) else { return false }
+        let pending = pendingGroupFocus
+        pendingGroupFocus = nil
+        defer { pendingGroupFocus = pending }
+        return synchronize(root)
+    }
+
     @discardableResult
     package func synchronize(_ root: Element) -> Bool {
         let previous = focusedID

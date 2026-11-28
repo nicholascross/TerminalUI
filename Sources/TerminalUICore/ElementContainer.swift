@@ -1,5 +1,8 @@
 /// Describes how an element hosts real children. Placement and input scope are independent.
 package struct ElementContainer {
+    /// Identifies a copied declaration when a caller supplies a root separately from its frame.
+    package final class DeclarationIdentity {}
+
     package enum Layout {
         /// Fills the assigned content rectangle with the first child.
         case fill
@@ -109,6 +112,7 @@ package struct ElementContainer {
     }
 
     package var layout: Layout
+    package let declarationIdentity = DeclarationIdentity()
     package var children: [Element]
     package var modalID: String?
     package var focusDelegation: FocusDelegation?

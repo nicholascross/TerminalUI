@@ -71,7 +71,7 @@ public struct StackLayout: ElementLayout {
                 compress(&sizes, policies: policies, budget: budget)
             }
             let expandable = policies.indices.filter { isFlexible(policies[$0]) }
-            Self.expand(&sizes, policies: policies, remaining: budget - sizes.reduce(0, +), eligible: expandable)
+            StackResizeAllocation.expand(&sizes, policies: policies, remaining: budget - sizes.reduce(0, +), eligible: expandable)
             if canResize {
                 var allocation = StackResizeAllocation(budget: budget, baseline: sizes, policies: policies, panels: panels)
                 if let previousResize, previousResize.contract == allocation.contract {
@@ -158,36 +158,16 @@ public struct StackLayout: ElementLayout {
         }
     }
 
-    static func expand(_ sizes: inout [Int], policies: [LayoutPreference], remaining: Int, eligible: [Int]) {
-        var remaining = remaining
-        var active = eligible.filter { sizes[$0] < policies[$0].maximumCells }
-        while remaining > 0, !active.isEmpty {
-            var weightLeft = active.reduce(0) { $0 + weight(policies[$1]) }
-            for index in active {
-                let weight = weight(policies[index])
-                let share = remaining * weight / weightLeft
-                let added = min(share, policies[index].maximumCells - sizes[index])
-                sizes[index] += added
-                remaining -= added
-                weightLeft -= weight
-            }
-            active.removeAll { sizes[$0] >= policies[$0].maximumCells }
-        }
-    }
-
     private func bounded(_ value: Int) -> Int { max(0, min(4096, value)) }
     private func isFlexible(_ policy: LayoutPreference) -> Bool {
         if case .flexible = policy { return true }
         return false
     }
-    private static func weight(_ policy: LayoutPreference) -> Int {
-        if case .flexible(_, _, let value) = policy { return max(1, min(4096, value)) }
-        return 1
-    }
 }
 
-extension StackLayout: ResizableElementLayout {
-    package var resizeAxis: Axis { axis }
+extension StackLayout: ContainerLayout, ResizableElementLayout {
+    package var placesAllVisibleChildren: Bool { true }
+    package var resizesVertically: Bool { axis == .vertical }
 
     package func planResize(
         _ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?,

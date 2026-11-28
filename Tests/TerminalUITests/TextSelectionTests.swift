@@ -175,10 +175,10 @@ struct TextSelectionTests {
         #expect(frame[1, 1]?.style == engine.theme.selection)
         #expect(frame[2, 1]?.style != engine.theme.selection)
         #expect(copies.isEmpty)
-        #expect(!engine.canAutoscrollSelection)
+        #expect(!engine.wantsPointerTick)
         _ = engine.handleMouseEvent(.init(.release, column: 1, row: 1)) { copies.append($0) }
         #expect(copies == ["ne\ntwo\nthree\nfo"])
-        #expect(!engine.canAutoscrollSelection)
+        #expect(!engine.wantsPointerTick)
     }
 
     @Test func `edge scrolling crosses blank lines and stops at the end of the selected text`() {
@@ -192,15 +192,15 @@ struct TextSelectionTests {
         let start = MouseEvent(.press, column: 0, row: 0)
         let end = MouseEvent(.drag, column: 3, row: 1)
         _ = engine.handleMouseEvent(start)
-        #expect(!engine.canAutoscrollSelection)
+        #expect(!engine.wantsPointerTick)
         _ = engine.handleMouseEvent(end)
         for _ in 0 ..< 5 {
-            #expect(engine.canAutoscrollSelection)
-            #expect(engine.autoscrollSelection())
+            #expect(engine.wantsPointerTick)
+            #expect(engine.tickPointer() == .repaint)
             _ = engine.repaintGrid(width: 20, height: 2)
         }
-        #expect(!engine.canAutoscrollSelection)
-        #expect(!engine.autoscrollSelection())
+        #expect(!engine.wantsPointerTick)
+        #expect(engine.tickPointer() == nil)
         var copies: [String] = []
         _ = engine.handleMouseEvent(.init(.release, column: end.column, row: end.row)) { copies.append($0) }
         #expect(copies == [text])
@@ -208,7 +208,7 @@ struct TextSelectionTests {
         _ = engine.handleMouseEvent(.init(.press, column: 3, row: 1))
         _ = engine.handleMouseEvent(.init(.drag, column: 0, row: 0))
         for _ in 0 ..< 5 {
-            #expect(engine.autoscrollSelection())
+            #expect(engine.tickPointer() == .repaint)
             _ = engine.repaintGrid(width: 20, height: 2)
         }
         _ = engine.handleMouseEvent(.init(.release, column: 0, row: 0)) { copies.append($0) }

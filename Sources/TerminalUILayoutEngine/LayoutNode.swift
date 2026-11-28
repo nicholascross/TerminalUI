@@ -11,6 +11,31 @@ package struct ChildPlacement {
     }
 }
 
+/// Allocation in content coordinates, independent of clipping and viewport translation.
+package struct ContentPlacement {
+    package var children: [ChildPlacement]
+    package var unplaced: [LayoutNode]
+    package let resize: StackResizeAllocation?
+    package let resizeChildren: [LayoutNode]
+    package let backdrop: ElementContainer.LayerPresentation.Backdrop?
+
+    package init(children: [ChildPlacement] = [], unplaced: [LayoutNode] = [],
+                 resize: StackResizeAllocation? = nil, resizeChildren: [LayoutNode] = [],
+                 backdrop: ElementContainer.LayerPresentation.Backdrop? = nil) {
+        self.children = children
+        self.unplaced = unplaced
+        self.resize = resize
+        self.resizeChildren = resizeChildren
+        self.backdrop = backdrop
+    }
+
+    package func hasSameAssignments(as other: Self) -> Bool {
+        children.count == other.children.count && zip(children, other.children).allSatisfy {
+            $0.node === $1.node && $0.rect == $1.rect
+        }
+    }
+}
+
 package enum RepaintTarget: Equatable {
     case node(LayoutNode)
     case state(WidgetStateKey)
@@ -31,8 +56,30 @@ package final class LayoutNode {
     package private(set) var children: [LayoutNode]
     package var surfaceMemo = SurfaceLayoutMemo()
     package var mouse: MouseGeometry?
-    /// Only custom layouts can omit or reorder children independently of the declared tree.
-    package var customPlacements: [ChildPlacement]?
+    package var isOnCapturedPath = false
+    /// A layout that can change paint order also supplies hit and overlap order.
+    package var customPlacements: [ChildPlacement]? {
+        guard case let .custom(strategy) = element.container?.layout,
+              (strategy as? any ContainerLayout)?.hasOrderedDisjointPlacements != true else { return nil }
+        return contentPlacement?.children
+    }
+    package private(set) var contentPlacement: ContentPlacement? {
+        didSet {
+            let current = contentPlacement?.unplaced ?? []
+            let previous = oldValue?.unplaced ?? []
+            let omitted = !current.isEmpty
+            let previouslyOmitted = !previous.isEmpty
+            if omitted != previouslyOmitted { changeOmissionCount(by: omitted ? 1 : -1) }
+            if current.count != previous.count || zip(current, previous).contains(where: { $0 !== $1 }) {
+                statistics.placementOmissionRevision &+= 1
+            }
+        }
+    }
+    private weak var parent: LayoutNode?
+    private var omittingLayouts = 0
+    private var hasNavigationParticipants = false
+    package private(set) var requiresParticipationPlacement = false
+    private var placementSize: WidgetSize?
     package var resizeAllocation: StackResizeAllocation?
     package let statistics: RenderingStatistics
     private var measurements: [Int: WidgetSize] = [:]
@@ -45,6 +92,8 @@ package final class LayoutNode {
         self.statistics = statistics
         statistics.metrics.reconciliations += 1
         children = element.children.map { LayoutNode($0, statistics: statistics) }
+        for child in children { child.parent = self }
+        updateNavigationRequirements()
     }
 
     @discardableResult
@@ -53,7 +102,8 @@ package final class LayoutNode {
            case let .boundary(new, _) = next.kind, old == new { return false }
         statistics.metrics.reconciliations += 1
         mouse = nil
-        customPlacements = nil
+        contentPlacement = nil
+        placementSize = nil
         var changed = !hasSameMeasurement(as: next)
         if changed { surfaceMemo = SurfaceLayoutMemo() }
         let nextChildren = next.children
@@ -75,13 +125,23 @@ package final class LayoutNode {
                 if retained.update(nextChild) { changed = true }
                 reconciled.append(retained)
             } else {
-                reconciled.append(LayoutNode(nextChild, statistics: statistics))
+                let child = LayoutNode(nextChild, statistics: statistics)
+                child.parent = self
+                reconciled.append(child)
                 changed = true
+            }
+        }
+        if changed || children.count != reconciled.count {
+            let reused = Set(reconciled.map(ObjectIdentifier.init))
+            for child in children where !reused.contains(ObjectIdentifier(child)) {
+                changeOmissionCount(by: -child.omittingLayouts)
+                child.parent = nil
             }
         }
         if children.count != reconciled.count || zip(children, reconciled).contains(where: { $0 !== $1 }) { changed = true }
         children = reconciled
         element = next
+        updateNavigationRequirements()
         if changed {
             measurements.removeAll(keepingCapacity: true)
             proposals.removeAll(keepingCapacity: true)
@@ -89,6 +149,23 @@ package final class LayoutNode {
             heightPreference = nil
         }
         return changed
+    }
+
+    private func updateNavigationRequirements() {
+        guard element.isVisible else {
+            hasNavigationParticipants = false
+            requiresParticipationPlacement = false
+            return
+        }
+        let descendantsNavigate = children.contains(where: \.hasNavigationParticipants)
+        hasNavigationParticipants = descendantsNavigate || element.allowsFocus && element.controlID != nil
+            || !element.scopeKeyActions.isEmpty || element.modalID != nil || element.focusDelegation != nil
+        if descendantsNavigate, case let .custom(strategy) = element.container?.layout,
+           (strategy as? any ContainerLayout)?.placesAllVisibleChildren != true {
+            requiresParticipationPlacement = true
+        } else {
+            requiresParticipationPlacement = children.contains(where: \.requiresParticipationPlacement)
+        }
     }
 
     package func measurement(at width: Int) -> WidgetSize? {
@@ -109,14 +186,93 @@ package final class LayoutNode {
         if vertical { heightPreference = preference } else { widthPreference = preference }
     }
 
-    /// Invalidate a stack and the measurements of its enclosing layouts.
+    package func placement(at size: WidgetSize) -> ContentPlacement? {
+        placementSize == size ? contentPlacement : nil
+    }
+
+    package func remember(_ placement: ContentPlacement, at size: WidgetSize) {
+        placementSize = size
+        contentPlacement = placement
+    }
+
+    private func changeOmissionCount(by delta: Int) {
+        guard delta != 0 else { return }
+        omittingLayouts += delta
+        parent?.changeOmissionCount(by: delta)
+    }
+
+    package func discardPlacementIfSizeChanged(to size: WidgetSize) {
+        if let placementSize, placementSize != size { contentPlacement = nil }
+    }
+
+    /// Project the current admissions onto a declaration supplied by the caller. Keeping the
+    /// slots preserves focus delegation indices. Clipping never changes an admission.
+    package func navigationProjection(of declaration: Element) -> Element? {
+        guard omittingLayouts > 0 else { return nil }
+        let declaredChildren = declaration.children
+        guard !children.isEmpty, children.count == declaredChildren.count else { return nil }
+        let unplaced: Set<ObjectIdentifier>
+        if let identity = declaration.container?.declarationIdentity, identity === element.container?.declarationIdentity {
+            unplaced = Set(contentPlacement?.unplaced.map(ObjectIdentifier.init) ?? [])
+        } else {
+            unplaced = []
+        }
+        var projected: [Element]?
+        for (index, node) in children.enumerated() where declaredChildren[index].isVisible {
+            var replacement: Element
+            if unplaced.contains(ObjectIdentifier(node)) {
+                replacement = declaredChildren[index]
+                replacement.isVisible = false
+            } else if let descendant = node.navigationProjection(of: declaredChildren[index]) {
+                replacement = descendant
+            } else {
+                continue
+            }
+            if projected == nil { projected = declaredChildren }
+            projected?[index] = replacement
+        }
+        guard let projected else { return nil }
+        var result = declaration
+        switch result.kind {
+        case var .container(container):
+            container.children = projected
+            result.kind = .container(container)
+        case let .boundary(boundary, _): result.kind = .boundary(boundary, projected[0])
+        default: return nil
+        }
+        return result
+    }
+
+    /// Invalidate measurement and allocation along the affected path.
     @discardableResult
     package func invalidateLayout(at node: LayoutNode? = nil) -> Bool {
-        if let node, self !== node, !children.contains(where: { $0.invalidateLayout(at: node) }) { return false }
+        if let node {
+            guard let path = path(to: node) else { return false }
+            node.surfaceMemo = SurfaceLayoutMemo()
+            for ancestor in path { ancestor.invalidateAllocation() }
+        } else {
+            surfaceMemo = SurfaceLayoutMemo()
+            invalidateAllocation()
+            for child in children { child.invalidateLayout() }
+        }
+        return true
+    }
+
+    private func invalidateAllocation() {
         measurements.removeAll(keepingCapacity: true)
         proposals.removeAll(keepingCapacity: true)
-        if node == nil { for child in children { child.invalidateLayout() } }
-        return true
+        widthPreference = nil
+        heightPreference = nil
+        placementSize = nil
+    }
+
+    private func path(to node: LayoutNode) -> [LayoutNode]? {
+        var path = [node]
+        while let current = path.last, current !== self {
+            guard let parent = current.parent else { return nil }
+            path.append(parent)
+        }
+        return path.reversed()
     }
 
     package func invalidateMeasurements() {
@@ -124,6 +280,7 @@ package final class LayoutNode {
         proposals.removeAll(keepingCapacity: true)
         widthPreference = nil
         heightPreference = nil
+        placementSize = nil
         for child in children { child.invalidateMeasurements() }
     }
 
@@ -132,31 +289,56 @@ package final class LayoutNode {
         proposals[proposal] = size
     }
 
+    package func node(with stateKey: WidgetStateKey) -> LayoutNode? {
+        if element.stateKey == stateKey { return self }
+        for child in children {
+            if let match = child.node(with: stateKey) { return match }
+        }
+        return nil
+    }
+
     /// Recompose enclosing surfaces and overlapping placements with the damaged child.
     package func repaintPath(to target: RepaintTarget) -> [LayoutNode]? {
         guard mouse != nil else { return nil }
-        let matches = switch target {
-        case let .node(node): node === self
-        case let .state(key): key == element.stateKey
-        }
-        if matches { return [self] }
-        if let placements = customPlacements {
-            for (index, child) in placements.enumerated() {
-                guard let path = child.node.repaintPath(to: target) else { continue }
-                let overlaps = placements.indices.contains { sibling in
-                    guard sibling != index else { return false }
-                    let intersection = child.rect.intersecting(placements[sibling].rect)
-                    return intersection.width > 0 && intersection.height > 0
+        if case let .node(node) = target {
+            if node === self { return [self] }
+            guard let path = path(to: node), path.allSatisfy({ $0.mouse != nil }) else { return nil }
+            for (index, pair) in zip(path, path.dropFirst()).enumerated() {
+                let (parent, child) = pair
+                if let placements = parent.customPlacements {
+                    guard let placement = placements.first(where: { $0.node === child }) else { return nil }
+                    if parent.overlapsSibling(placement, among: placements) { return Array(path.prefix(index + 1)) }
                 }
-                return overlaps || element.container?.repaintAsUnit == true ? [self] : [self] + path
+                if parent.element.container?.repaintAsUnit == true { return Array(path.prefix(index + 1)) }
+            }
+            return path
+        }
+        return repaintPathToState(target)
+    }
+
+    private func repaintPathToState(_ target: RepaintTarget) -> [LayoutNode]? {
+        guard mouse != nil else { return nil }
+        if case let .state(key) = target, key == element.stateKey { return [self] }
+        if let placements = customPlacements {
+            for child in placements {
+                guard let path = child.node.repaintPathToState(target) else { continue }
+                return overlapsSibling(child, among: placements) || element.container?.repaintAsUnit == true ? [self] : [self] + path
             }
             return nil
         }
         for child in children {
-            guard let path = child.repaintPath(to: target) else { continue }
+            guard let path = child.repaintPathToState(target) else { continue }
             return element.container?.repaintAsUnit == true ? [self] : [self] + path
         }
         return nil
+    }
+
+    private func overlapsSibling(_ child: ChildPlacement, among placements: [ChildPlacement]) -> Bool {
+        placements.contains { sibling in
+            guard sibling.node !== child.node else { return false }
+            let intersection = child.rect.intersecting(sibling.rect)
+            return intersection.width > 0 && intersection.height > 0
+        }
     }
 
     private func hasSameMeasurement(as next: Element) -> Bool {

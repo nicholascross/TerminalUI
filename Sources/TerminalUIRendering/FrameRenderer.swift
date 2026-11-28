@@ -16,31 +16,59 @@ final class FrameRenderer {
     private let states: WidgetStateStore
     private let tree: ElementTree
     private let measurement: LayoutMeasurer
-    private let panelResizingEnabled: Bool
+    private let pointerMotionEnabled: Bool
     private let backdropFaintEnabled: Bool
     private let statistics = RenderingStatistics()
     var renderingMetrics: RenderingMetrics { statistics.metrics }
     private var layoutRoot: LayoutNode?
     private var retainedCanvas: Canvas?
     private var pendingRepaint = Repaint.full
+    private(set) var hasLayoutDamage = false
     private var visibilityTarget: String?
     private var preparedSurfaces: [ObjectIdentifier: PreparedSurface] = [:]
+    private var resolvedNavigation: Element?
+    private var resolvedNavigationRevision: Int?
+    private var checkedNavigationRevision = 0
     private(set) var geometry: InputGeometry?
     var textLayoutCount: Int {
         states.resources.textLayouts.layoutCount
+    }
+
+    func navigationRoot(for declaration: Element) -> Element {
+        navigationProjection(of: declaration) ?? declaration
+    }
+
+    func changedNavigationAfterPlacement() -> Element? {
+        let revision = statistics.placementOmissionRevision
+        guard revision != checkedNavigationRevision, let geometry else { return nil }
+        checkedNavigationRevision = revision
+        return geometry.navigationProjection ?? geometry.root?.element
+    }
+
+    private func navigationProjection(of declaration: Element) -> Element? {
+        layoutRoot?.navigationProjection(of: declaration)
+    }
+
+    private func resolvedNavigationProjection(in root: LayoutNode) -> Element? {
+        let revision = statistics.placementOmissionRevision
+        if resolvedNavigationRevision != revision {
+            resolvedNavigation = navigationProjection(of: root.element)
+            resolvedNavigationRevision = revision
+        }
+        return resolvedNavigation
     }
 
     init(
         states: WidgetStateStore,
         tree: ElementTree,
         measurement: LayoutMeasurer,
-        panelResizingEnabled: Bool = true,
+        pointerMotionEnabled: Bool = true,
         backdropFaintEnabled: Bool = true,
     ) {
         self.states = states
         self.tree = tree
         self.measurement = measurement
-        self.panelResizingEnabled = panelResizingEnabled
+        self.pointerMotionEnabled = pointerMotionEnabled
         self.backdropFaintEnabled = backdropFaintEnabled
     }
 
@@ -61,14 +89,27 @@ final class FrameRenderer {
     }
 
     func invalidateLayout(at node: LayoutNode? = nil) {
-        layoutRoot?.invalidateLayout(at: node)
-        invalidate()
+        guard let node, layoutRoot?.invalidateLayout(at: node) == true else {
+            layoutRoot?.invalidateLayout()
+            invalidate()
+            return
+        }
+        hasLayoutDamage = true
+        repaint(.node(node))
+    }
+
+    func invalidateLayout(for target: RepaintTarget) {
+        switch target {
+        case let .node(node): invalidateLayout(at: node)
+        case let .state(key): invalidateLayout(at: layoutRoot?.node(with: key))
+        }
     }
 
     func invalidate() {
         invalidateGeometry()
         retainedCanvas = nil
         pendingRepaint = .full
+        hasLayoutDamage = false
     }
 
     func repaint(_ target: RepaintTarget) {
@@ -104,6 +145,8 @@ final class FrameRenderer {
     @discardableResult
     func updateTree(_ element: Element) -> LayoutNode {
         invalidate()
+        resolvedNavigationRevision = nil
+        resolvedNavigation = nil
         if let layoutRoot {
             layoutRoot.update(element)
             return layoutRoot
@@ -116,7 +159,7 @@ final class FrameRenderer {
     /// A placed leaf can resolve new local input geometry without moving other elements.
     /// Selectable cell maps are produced by composition, so that mode uses the usual frame path.
     func prepareMouseGeometry(size: WidgetSize, environment: RenderEnvironment) -> Bool {
-        guard !states.resources.tracksSelectableText, let root = layoutRoot, let retainedCanvas,
+        guard !hasLayoutDamage, !states.resources.tracksSelectableText, let root = layoutRoot, let retainedCanvas,
               retainedCanvas.width == size.width, retainedCanvas.height == size.height else { return false }
         let targets: [RepaintTarget]
         switch pendingRepaint {
@@ -144,7 +187,7 @@ final class FrameRenderer {
                 }
             }
         }
-        geometry = InputGeometry(root: root)
+        geometry = InputGeometry(root: root, navigationProjection: resolvedNavigationProjection(in: root))
         return true
     }
 
@@ -159,59 +202,91 @@ final class FrameRenderer {
             pendingRepaint = .full
             return frame(from: previous, selection: selection(geometry), theme: theme)
         }
+        // Move the retained canvas into composition. Published grids still share
+        // storage safely, and the renderer itself no longer forces a copy.
+        retainedCanvas = nil
         let preparedSurfaces = preparedSurfaces
         invalidateGeometry()
-        let repaintPath: [LayoutNode]?
-        let additionalPaths: ArraySlice<[LayoutNode]>
+        let placement = layoutRoot.map { framePlacement($0, environment: environment) }
+        let repaintPaths: [[LayoutNode]]
         var canvas: Canvas
-        if let previous, case let .target(target) = pendingRepaint, let path = layoutRoot?.repaintPath(to: target) {
-            repaintPath = path
-            additionalPaths = []
-            canvas = previous
-        } else if let previous, let layoutRoot, case let .targets(targets) = pendingRepaint,
-                  let paths = repaintPaths(to: targets, in: layoutRoot), let first = paths.first {
-            repaintPath = first
-            additionalPaths = paths.dropFirst()
+        if let previous = consume previous, let layoutRoot, let placement,
+           let paths = pathsForPendingRepaint(in: layoutRoot, placement: placement) {
+            repaintPaths = paths
             canvas = previous
         } else {
-            repaintPath = nil
-            additionalPaths = []
+            repaintPaths = []
             canvas = Canvas(width: width, height: height)
             canvas.fill(x: 0, y: 0, width: canvas.width, height: canvas.height, style: theme.normal)
         }
-        if let layoutRoot {
-            let placement = framePlacement(layoutRoot, environment: environment)
+        if let layoutRoot, let placement {
             placement.preparedSurfaces = preparedSurfaces
             let painter = FramePainter(
                 tree: tree,
                 placement: placement,
-                panelResizingEnabled: panelResizingEnabled, backdropFaintEnabled: backdropFaintEnabled,
+                pointerMotionEnabled: pointerMotionEnabled, backdropFaintEnabled: backdropFaintEnabled,
                 statistics: statistics, environment: environment,
             )
             UIEvaluationPhase.perform("painting") {
-                painter.paint(layoutRoot, canvas: &canvas, repaintPath: repaintPath?[...])
-                for path in additionalPaths { painter.paint(layoutRoot, canvas: &canvas, repaintPath: path[...]) }
+                if repaintPaths.isEmpty {
+                    painter.paint(layoutRoot, canvas: &canvas, repaintPath: nil)
+                } else {
+                    for path in repaintPaths {
+                        painter.paint(layoutRoot, canvas: &canvas, repaintPath: path[...], restoringAllocation: hasLayoutDamage)
+                    }
+                }
             }
         }
         visibilityTarget = nil
         pendingRepaint = .full
+        hasLayoutDamage = false
         retainedCanvas = canvas
         if width > 0, height > 0, let layoutRoot {
-            geometry = InputGeometry(root: layoutRoot, selectableCells: canvas.selectableCells)
+            geometry = InputGeometry(root: layoutRoot, navigationProjection: resolvedNavigationProjection(in: layoutRoot),
+                                     selectableCells: canvas.selectableCells)
         }
         return frame(from: canvas, selection: selection(geometry), theme: theme)
     }
 
-    private func repaintPaths(to targets: [RepaintTarget], in root: LayoutNode) -> [[LayoutNode]]? {
+    private func pathsForPendingRepaint(in root: LayoutNode, placement: FramePlacement) -> [[LayoutNode]]? {
+        let targets: [RepaintTarget]
+        switch pendingRepaint {
+        case let .target(target):
+            return root.repaintPath(to: target).map { [checkingAllocation(for: $0, placement: placement)] }
+        case let .targets(damage): targets = damage
+        default: return nil
+        }
         var paths: [[LayoutNode]] = []
         for target in targets {
-            guard let path = root.repaintPath(to: target) else { return nil }
-            // A recomposed ancestor already includes damage in any of its descendants.
+            guard var path = root.repaintPath(to: target) else { return nil }
             if paths.contains(where: { path.starts(with: $0, by: { $0 === $1 }) }) { continue }
+            path = checkingAllocation(for: path, placement: placement)
+            // A recomposed ancestor already includes damage in any of its descendants.
             paths.removeAll { $0.starts(with: path, by: { $0 === $1 }) }
             paths.append(path)
         }
         return paths
+    }
+
+    private func checkingAllocation(for path: [LayoutNode], placement: FramePlacement) -> [LayoutNode] {
+        guard hasLayoutDamage, path.count > 1 else { return path }
+        return UIEvaluationPhase.perform("placement") { pathWithStableAncestors(path, placement: placement) }
+    }
+
+    /// A changed child assignment can expose old cells or move a sibling. Recompose the first
+    /// ancestor whose assignments changed, reusing its new plan when painting.
+    private func pathWithStableAncestors(_ path: [LayoutNode], placement: FramePlacement) -> [LayoutNode] {
+        for (index, node) in path.dropLast().enumerated() {
+            guard let size = node.mouse?.bounds.size, let previous = node.contentPlacement else {
+                return Array(path.prefix(index + 1))
+            }
+            if node.placement(at: size) != nil { continue }
+            let current = placement.content(node.element.container?.layout ?? .fill, of: node, size: size)
+            if !previous.hasSameAssignments(as: current) {
+                return Array(path.prefix(index + 1))
+            }
+        }
+        return path
     }
 
     private func framePlacement(_ root: LayoutNode, environment: RenderEnvironment) -> FramePlacement {

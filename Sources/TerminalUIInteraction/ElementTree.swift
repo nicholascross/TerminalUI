@@ -47,7 +47,8 @@ package struct ElementTree {
         for child in element.inputChildren {
             if let group = focusGroup(in: child, matching: predicate) { return group }
         }
-        if let delegate = element.focusDelegate, let policy = element.focusDelegation, predicate(element, delegate, policy) {
+        if let delegate = element.focusDelegate, delegate.isVisible, delegate.isEnabled,
+           let policy = element.focusDelegation, predicate(element, delegate, policy) {
             return element
         }
         return nil

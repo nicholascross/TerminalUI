@@ -82,8 +82,8 @@ package struct StackResizeAllocation {
                 let weight = if case let .flexible(_, _, value) = contract.policies[index] { value } else { 1 }
                 return .flexible(minimum: limits[index].lowerBound, maximum: limits[index].upperBound, weight: weight)
             }
-            StackLayout.expand(&sizes, policies: policies, remaining: spareCells, eligible: flexible)
-            StackLayout.expand(&sizes, policies: policies, remaining: required - sizes.reduce(0, +), eligible: Array(sizes.indices))
+            Self.expand(&sizes, policies: policies, remaining: spareCells, eligible: flexible)
+            Self.expand(&sizes, policies: policies, remaining: required - sizes.reduce(0, +), eligible: Array(sizes.indices))
         }
     }
 
@@ -99,8 +99,30 @@ package struct StackResizeAllocation {
             let policies = contract.policies
             shrink(peers, by: max(0, delta - spare)) { policies[$0].minimumCells }
         } else if !peers.isEmpty {
-            StackLayout.expand(&sizes, policies: contract.policies, remaining: -delta, eligible: peers)
+            Self.expand(&sizes, policies: contract.policies, remaining: -delta, eligible: peers)
         }
+    }
+
+    package static func expand(_ sizes: inout [Int], policies: [LayoutPreference], remaining: Int, eligible: [Int]) {
+        var remaining = remaining
+        var active = eligible.filter { sizes[$0] < policies[$0].maximumCells }
+        while remaining > 0, !active.isEmpty {
+            var weightLeft = active.reduce(0) { $0 + weight(policies[$1]) }
+            for index in active {
+                let weight = weight(policies[index])
+                let share = remaining * weight / weightLeft
+                let added = min(share, policies[index].maximumCells - sizes[index])
+                sizes[index] += added
+                remaining -= added
+                weightLeft -= weight
+            }
+            active.removeAll { sizes[$0] >= policies[$0].maximumCells }
+        }
+    }
+
+    private static func weight(_ policy: LayoutPreference) -> Int {
+        if case .flexible(_, _, let value) = policy { return max(1, min(4096, value)) }
+        return 1
     }
 
     private mutating func shrink(_ indices: some Collection<Int>, by amount: Int, minimum: (Int) -> Int) {

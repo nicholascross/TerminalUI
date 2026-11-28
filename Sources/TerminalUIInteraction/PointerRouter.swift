@@ -55,7 +55,7 @@ package final class PointerRouter {
         }
     }
 
-    private struct ResizeDrag {
+    private final class ResizeDrag {
         let node: LayoutNode
         let bounds: MouseRect
         let index: Int
@@ -66,40 +66,57 @@ package final class PointerRouter {
         var lastSize: Int
 
         var startSize: Int { initial.sizes[index] }
+
+        init(node: LayoutNode, bounds: MouseRect, index: Int, resize: LayoutResize,
+             initial: StackResizeAllocation, previous: StackResizeAllocation?, start: Int) {
+            self.node = node
+            self.bounds = bounds
+            self.index = index
+            self.resize = resize
+            self.initial = initial
+            self.previous = previous
+            self.start = start
+            self.lastSize = initial.sizes[index]
+        }
     }
 
     private let states: WidgetStateStore
     private let focus: FocusManager
     private let tree: ElementTree
+    private let motionEnabled: Bool
     private var size: WidgetSize?
     private var pressedMouseTarget: PressTarget?
     private var drag: Drag?
     private var selectionTarget: SelectionTarget?
-    private var resizeDrag: ResizeDrag?
+    private var capture: PointerCapture?
     package private(set) var textSelection: SelectableCell?
 
-    package init(states: WidgetStateStore, focus: FocusManager, tree: ElementTree) {
+    package init(states: WidgetStateStore, focus: FocusManager, tree: ElementTree, motionEnabled: Bool = true) {
         self.states = states
         self.focus = focus
         self.tree = tree
+        self.motionEnabled = motionEnabled
     }
 
-    @discardableResult
-    package func cancelPress(preservingSelection: Bool = false) -> LayoutNode? {
+    package func cancelPress(preservingSelection: Bool = false) -> InteractionOutcome {
         pressedMouseTarget = nil
         if !preservingSelection { clearSelection() }
-        return cancelResizeDrag()
+        return cancelCapture()
     }
 
-    package var hasResizeCapture: Bool { resizeDrag != nil }
+    package var captureConsumesEscape: Bool { capture?.consumesEscape == true }
 
-    @discardableResult
-    private func cancelResizeDrag() -> LayoutNode? {
-        guard let resizeDrag else { return nil }
-        self.resizeDrag = nil
-        guard resizeDrag.lastSize != resizeDrag.startSize else { return nil }
-        resizeDrag.node.resizeAllocation = resizeDrag.previous
-        return resizeDrag.node
+    private func cancelCapture() -> InteractionOutcome {
+        let session = capture
+        capture = nil
+        session?.finish()
+        return session?.cancel() ?? .unchanged
+    }
+
+    private func restoreResize(_ drag: ResizeDrag) -> InteractionOutcome {
+        guard drag.lastSize != drag.startSize else { return .unchanged }
+        drag.node.resizeAllocation = drag.previous
+        return .invalidateLayout(.node(drag.node), onCommit: nil)
     }
 
     private func clearSelection() {
@@ -108,7 +125,7 @@ package final class PointerRouter {
         textSelection = nil
     }
 
-    package func reconcileSelection(in root: LayoutNode) {
+    package func reconcileSelection(in root: LayoutNode, navigation: Element? = nil) {
         guard let target = selectionTarget else { return }
         let old = target.element
         let retained = selectionPath(in: root) {
@@ -121,7 +138,7 @@ package final class PointerRouter {
                   selectionPath(in: root, matching: { $0 !== match && $0.element.visibilityID == id }) == nil else { return nil }
             return path
         }
-        guard let path, let node = path.last, canHit(path, modal: mouseModalID(root.element)),
+        guard let path, let node = path.last, canHit(path, modal: mouseModalID(navigation ?? root.element)),
               let source = old.textSource, let next = node.element.textSource, source.hasSameSource(as: next) else {
             clearSelection()
             return
@@ -135,59 +152,59 @@ package final class PointerRouter {
     private func selectionPath(in node: LayoutNode, matching matches: (LayoutNode) -> Bool) -> [LayoutNode]? {
         guard node.element.isVisible, node.element.isEnabled else { return nil }
         if node.element.isTextSelectable, matches(node) { return [node] }
-        for child in mouseChildren(of: node) {
+        for child in mouseChildren(of: node) where node.contentPlacement?.unplaced.contains(where: { $0 === child }) != true {
             if let path = selectionPath(in: child, matching: matches) { return [node] + path }
         }
         return nil
     }
 
     @discardableResult
-    package func resize(to size: WidgetSize) -> LayoutNode? {
-        let restored = self.size != size ? cancelPress() : nil
+    package func resize(to size: WidgetSize) -> InteractionOutcome {
+        let restored = self.size != size ? cancelPress() : .unchanged
         self.size = size
         return restored
     }
 
-    /// Clear a drag if its resize target or layout allocation changed during a repaint.
-    package func validateResizeDrag(in geometry: InputGeometry?) -> LayoutNode? {
-        guard let resizeDrag else { return nil }
-        if let root = geometry?.root, resizeTarget(for: resizeDrag, in: root) != nil { return nil }
-        return cancelResizeDrag()
+    package func geometryDidResolve(_ geometry: InputGeometry?) -> InteractionOutcome {
+        guard let capture else { return .unchanged }
+        guard let geometry, capture.isValid(geometry) else { return cancelCapture() }
+        return capture.resolved(geometry)
+    }
+
+    package func wantsTick(in geometry: InputGeometry) -> Bool {
+        capture?.wantsTick(geometry) == true
+    }
+
+    package func tick(in geometry: InputGeometry) -> InteractionOutcome {
+        guard let capture else { return .unchanged }
+        guard capture.isValid(geometry) else { return cancelCapture() }
+        return capture.tick(geometry)
     }
 
     /// Routes mouse input against the current resolved geometry and modal scope.
     package func handle(_ mouse: MouseEvent, geometry: InputGeometry?, theme: Theme) -> InteractionOutcome {
-        guard let geometry, let root = geometry.root else {
-            return cancelPress().map { .invalidateLayout($0, onCommit: nil) } ?? .unchanged
-        }
-        if let resizeDrag {
-            if mouse.kind == .press {
-                if let restored = cancelResizeDrag() { return .invalidateLayout(restored, onCommit: nil) }
-            } else {
-                guard mouse.button == .primary, mouse.kind == .drag || mouse.kind == .release else { return .unchanged }
-                return updateResizeDrag(resizeDrag, at: mouse, in: root)
-            }
-        }
+        guard let geometry, let root = geometry.root else { return cancelPress() }
         let wheel = mouse.kind == .scrollUp || mouse.kind == .scrollDown
-        if mouse.kind == .press { clearSelection() }
-        if wheel, let drag {
-            self.drag?.position = mouse
-            let outcome = scrollSelection(wheelRows: mouse.kind == .scrollUp ? -3 : 3)
-            if case .unchanged = outcome, drag.position?.column != mouse.column || drag.position?.row != mouse.row {
-                refreshSelection(in: geometry)
-                return .textSelection(copy: nil)
+        if let capture {
+            if mouse.kind == .press || !capture.isValid(geometry) {
+                let outcome = cancelCapture()
+                if case .unchanged = outcome {} else { return outcome }
+            } else {
+                guard (wheel && capture.tracksWheel) || (!wheel && mouse.button == .primary) else { return .unchanged }
+                if mouse.kind == .release {
+                    self.capture = nil
+                    capture.finish()
+                }
+                return capture.mouse(mouse, geometry)
             }
-            return outcome
         }
-        if mouse.button == .primary, let drag, mouse.kind == .drag || mouse.kind == .release {
-            return updateSelection(drag, at: mouse, geometry: geometry)
-        }
+        if mouse.kind == .press { clearSelection() }
         if mouse.kind == .drag {
             pressedMouseTarget = nil
             return .unchanged
         }
         let path = mousePath(root, at: mouse)
-        let activeModal = mouseModalID(root.element)
+        let activeModal = mouseModalID(geometry.navigationProjection ?? root.element)
         if !canHit(path, modal: activeModal) {
             pressedMouseTarget = nil
             return .unchanged
@@ -209,6 +226,7 @@ package final class PointerRouter {
             pressedMouseTarget = nil
             selectionTarget = SelectionTarget(node: target, path: path)
             drag = Drag(start: mouse, anchor: anchor.source)
+            capture = selectionCapture()
             return .textSelection(copy: nil)
         }
         let target = path.reversed().first { isMouseControl($0.element) }
@@ -232,7 +250,7 @@ package final class PointerRouter {
            item != nil, let id = target.element.controlID {
             focus.focusGroupAfterUpdate(id, keepCurrentFocus: tree.containsFocus(group.element, id: focus.focusedID))
         }
-        return pressMouse(mouse, on: target, item: item, hit: hit, theme: theme)
+        return pressMouse(mouse, on: target, path: path, item: item, hit: hit, theme: theme)
     }
 
     private func beginResizeDrag(at mouse: MouseEvent, on path: [LayoutNode], theme: Theme) -> Bool {
@@ -244,16 +262,24 @@ package final class PointerRouter {
             if handle.target.element.layoutResizeHandle?.prefersDescendantTargets == true,
                let descendant = path.last, descendant !== handle.target,
                (surfaceHit(descendant, at: mouse) != nil || customItem(descendant, at: mouse, theme: theme) != nil) { continue }
-            resizeDrag = ResizeDrag(node: node, bounds: geometry.bounds, index: handle.index, resize: request,
+            let drag = ResizeDrag(node: node, bounds: geometry.bounds, index: handle.index, resize: request,
                                   initial: resize.allocation, previous: node.resizeAllocation,
-                                  start: resizeCoordinate(mouse, edge: request.edge), lastSize: resize.allocation.sizes[handle.index])
+                                  start: resizeCoordinate(mouse, edge: request.edge))
+            capture = PointerCapture(consumesEscape: true, tracksWheel: false, isValid: { [unowned self] geometry in
+                geometry.root.map { resizeTarget(for: drag, in: $0, navigation: geometry.navigationProjection) != nil } ?? false
+            }, mouse: { [unowned self] mouse, geometry in
+                guard let target = drag.node.mouse?.resize?.handles.first(where: { $0.index == drag.index })?.target else {
+                    return .unchanged
+                }
+                return updateResizeDrag(drag, at: mouse, target: target)
+            }, cancel: { [unowned self] in restoreResize(drag) })
             pressedMouseTarget = nil
             return true
         }
         return false
     }
 
-    private func resizeTarget(for drag: ResizeDrag, in root: LayoutNode) -> LayoutNode? {
+    private func resizeTarget(for drag: ResizeDrag, in root: LayoutNode, navigation: Element?) -> LayoutNode? {
         let vertical = drag.resize.edge.vertical
         guard let geometry = drag.node.mouse,
               vertical ? (geometry.bounds.row, geometry.bounds.height) == (drag.bounds.row, drag.bounds.height)
@@ -264,20 +290,16 @@ package final class PointerRouter {
         let position = MouseEvent(.press, column: handle.bounds.column, row: handle.bounds.row)
         let path = mousePath(root, at: position)
         guard path.contains(where: { $0 === drag.node }), path.contains(where: { $0 === handle.target }),
-              canHit(path, modal: mouseModalID(root.element)) else { return nil }
+              canHit(path, modal: mouseModalID(navigation ?? root.element)) else { return nil }
         return handle.target
     }
 
-    private func updateResizeDrag(_ drag: ResizeDrag, at mouse: MouseEvent, in root: LayoutNode) -> InteractionOutcome {
-        guard let target = resizeTarget(for: drag, in: root) else {
-            return cancelResizeDrag().map { .invalidateLayout($0, onCommit: nil) } ?? .unchanged
-        }
+    private func updateResizeDrag(_ drag: ResizeDrag, at mouse: MouseEvent, target: LayoutNode) -> InteractionOutcome {
         let displacement = resizeCoordinate(mouse, edge: drag.resize.edge) - drag.start
         let requested = drag.startSize + (drag.resize.edge.isEnd ? displacement : -displacement)
         var allocation = drag.initial
         allocation.resize(drag.index, to: requested)
         let size = allocation.sizes[drag.index]
-        if mouse.kind == .release { resizeDrag = nil }
         if mouse.kind == .release, size != drag.startSize {
             states[drag.resize.stateKey].preferredLayoutSize = size
             allocation.rememberSize(at: drag.index)
@@ -285,12 +307,12 @@ package final class PointerRouter {
             let commit = target.element.layoutResizeDidEnd.map { callback in
                 { @MainActor in callback(size) }
             }
-            return .invalidateLayout(drag.node, onCommit: commit)
+            return .invalidateLayout(.node(drag.node), onCommit: commit)
         }
         guard size != drag.lastSize else { return .unchanged }
-        resizeDrag?.lastSize = size
+        drag.lastSize = size
         drag.node.resizeAllocation = size == drag.startSize ? drag.previous : allocation
-        return .invalidateLayout(drag.node, onCommit: nil)
+        return .invalidateLayout(.node(drag.node), onCommit: nil)
     }
 
     private func resizeCoordinate(_ mouse: MouseEvent, edge: PanelResizeEdge) -> Int {
@@ -317,9 +339,33 @@ package final class PointerRouter {
         return .textSelection(copy: text)
     }
 
-    /// Scrolling moves the source under a stationary pointer. Other repaints preserve the source range.
-    package func refreshScrolledSelection(in geometry: InputGeometry) {
-        if drag?.needsEndpointRefresh == true { refreshSelection(in: geometry) }
+    private func selectionCapture() -> PointerCapture {
+        PointerCapture(consumesEscape: false, tracksWheel: true, isValid: { [unowned self] _ in
+            drag != nil && selectionTarget != nil
+        }, mouse: { [unowned self] mouse, geometry in
+            guard let drag else { return .unchanged }
+            if mouse.kind == .scrollUp || mouse.kind == .scrollDown {
+                self.drag?.position = mouse
+                let outcome = scrollSelection(wheelRows: mouse.kind == .scrollUp ? -3 : 3)
+                if case .unchanged = outcome, drag.position?.column != mouse.column || drag.position?.row != mouse.row {
+                    refreshSelection(in: geometry)
+                    return .textSelection(copy: nil)
+                }
+                return outcome
+            }
+            return updateSelection(drag, at: mouse, geometry: geometry)
+        }, cancel: { [unowned self] in
+            drag = nil
+            return .unchanged
+        }, wantsTick: { [unowned self] _ in
+            drag.flatMap { selectionScrollStep($0, wheelRows: nil) } != nil
+        }, tick: { [unowned self] _ in
+            scrollSelection(wheelRows: nil)
+        }, resolved: { [unowned self] geometry in
+            // Scrolling moves the source under a stationary pointer. Other repaints preserve the source range.
+            if drag?.needsEndpointRefresh == true { refreshSelection(in: geometry) }
+            return .unchanged
+        })
     }
 
     private func refreshSelection(in geometry: InputGeometry) {
@@ -340,14 +386,6 @@ package final class PointerRouter {
         }
         let range = min(anchor.lowerBound, endpoint.source.lowerBound) ..< max(anchor.upperBound, endpoint.source.upperBound)
         textSelection = SelectableCell(owner: owner, source: range)
-    }
-
-    package var canAutoscrollSelection: Bool {
-        drag.flatMap { selectionScrollStep($0, wheelRows: nil) } != nil
-    }
-
-    package func autoscrollSelection() -> InteractionOutcome {
-        scrollSelection(wheelRows: nil)
     }
 
     private func scrollSelection(wheelRows: Int?) -> InteractionOutcome {
@@ -429,14 +467,98 @@ package final class PointerRouter {
         node.mouse?.surface?.hit(at: localMouse(mouse, on: node))
     }
 
-    private func respond(_ surface: LayoutNode, to mouse: MouseEvent, hit: SurfaceHit?, theme: Theme) -> InteractionOutcome? {
+    private func respond(_ surface: LayoutNode, to mouse: MouseEvent, hit: SurfaceHit?, theme: Theme,
+                         capturePath: [LayoutNode]? = nil) -> InteractionOutcome? {
         let focused = surface.element.controlID == focus.focusedID && focus.focusedID != nil
-        switch states.respond(to: .mouse(localMouse(mouse, on: surface)), on: surface.element, hit: hit,
-                              focused: focused, theme: theme, geometry: surface.mouse?.surface) {
+        let effects = SurfaceInputEffects(acceptsCapture: motionEnabled && capturePath != nil)
+        let result = states.respond(to: .mouse(localMouse(mouse, on: surface)), on: surface.element, hit: hit,
+                                    focused: focused, theme: theme, geometry: surface.mouse?.surface, effects: effects)
+        if let session = effects.capture, let capturePath, case let .surface(content) = surface.element.kind,
+           let identity = content.identity {
+            let ownerPath = Array(capturePath.prefix(while: { $0 !== surface })) + [surface]
+            capture = surfaceCapture(session, path: ownerPath, owner: surface, identity: identity, stateKey: content.stateKey)
+            pressedMouseTarget = nil
+        }
+        if effects.needsLayout { return .invalidateLayout(.node(surface), onCommit: nil, result: result ?? .repaint) }
+        switch result {
         case .repaint: return .repaint(.node(surface))
         case let .rebuild(action): return .rebuild(action)
-        case nil: return nil
+        case nil: return effects.capture == nil ? nil : .unchanged
         }
+    }
+
+    private func surfaceCapture(
+        _ session: SurfacePointerCapture, path: [LayoutNode], owner: LayoutNode,
+        identity: WidgetStateKey, stateKey: WidgetStateKey?,
+    ) -> PointerCapture {
+        var transientState = SurfaceState()
+        let viewports = path.dropLast().filter { $0.element.viewport != nil }
+        for node in path { node.isOnCapturedPath = true }
+        func context(scroll: @escaping (Int) -> Bool) -> SurfaceCaptureContext? {
+            guard let mouse = owner.mouse else { return nil }
+            return SurfaceCaptureContext(bounds: mouse.bounds, clip: mouse.clip, geometry: mouse.surface, scroll: scroll)
+        }
+        let respond: (SurfaceCaptureEvent) -> InteractionOutcome = { [unowned self] event in
+            var scrollTarget: ScrollStep?
+            let acceptsActions: Bool
+            let live: SurfaceCaptureContext?
+            switch event {
+            case .mouse, .tick: acceptsActions = true
+            case .cancelled, .resolved: acceptsActions = false
+            }
+            if case .cancelled = event {
+                live = nil
+            } else {
+                live = context { [unowned self] rows in
+                    guard scrollTarget == nil else { return false }
+                    for viewport in viewports.reversed() {
+                        if let step = scrollStep(for: viewport, delta: min(4096, max(-4096, rows))) {
+                            scrollTarget = step
+                            return true
+                        }
+                    }
+                    return false
+                }
+            }
+            let effects = SurfaceInputEffects()
+            let result: UIEventResult?
+            if let stateKey {
+                result = session.respond(event, live, &states[stateKey].surface, effects)
+            } else {
+                result = session.respond(event, live, &transientState, effects)
+            }
+            let response = acceptsActions ? result : result.map { _ in .repaint }
+            if let scrollTarget { _ = applyScroll(scrollTarget, along: path) }
+            let target = RepaintTarget.node(scrollTarget?.node ?? owner)
+            if effects.needsLayout {
+                return .invalidateLayout(.node(owner), onCommit: nil, result: response ?? .repaint)
+            }
+            if case let .rebuild(action) = response { return .rebuild(action) }
+            if response == .repaint || scrollTarget != nil { return .repaint(target) }
+            return .unchanged
+        }
+        return PointerCapture(consumesEscape: true, tracksWheel: session.tracksWheel, isValid: { [unowned self] geometry in
+            guard let root = geometry.root, path.first === root, owner.mouse?.enabled == true,
+                  case let .surface(surface) = owner.element.kind, surface.identity == identity,
+                  canHit(path, modal: mouseModalID(geometry.navigationProjection ?? root.element)) else { return false }
+            return zip(path, path.dropFirst()).allSatisfy { parent, child in
+                parent.mouse != nil && mouseChildren(of: parent).contains(where: { $0 === child })
+                    && parent.contentPlacement?.unplaced.contains(where: { $0 === child }) != true
+            }
+        }, mouse: { [unowned self] mouse, _ in
+            respond(.mouse(localMouse(mouse, on: owner)))
+        }, finish: {
+            for node in path { node.isOnCapturedPath = false }
+        }, cancel: {
+            respond(.cancelled)
+        }, wantsTick: { _ in
+            guard let wantsTick = session.wantsTick, let live = context(scroll: { _ in false }) else { return false }
+            return wantsTick(live)
+        }, tick: { _ in
+            respond(.tick)
+        }, resolved: { _ in
+            session.onResolved ? respond(.resolved) : .unchanged
+        })
     }
 
     private func customItem(_ node: LayoutNode, at mouse: MouseEvent, theme: Theme) -> String? {
@@ -446,17 +568,21 @@ package final class PointerRouter {
         return nil
     }
 
-    private func pressMouse(_ mouse: MouseEvent, on node: LayoutNode, item: String?, hit: SurfaceHit?, theme: Theme) -> InteractionOutcome {
+    private func pressMouse(_ mouse: MouseEvent, on node: LayoutNode, path: [LayoutNode], item: String?, hit: SurfaceHit?,
+                            theme: Theme) -> InteractionOutcome {
         let element = node.element
         switch element.kind {
         case let .container(container) where container.focusesDescendantOnPress || container.modalID != nil:
-            let controls = tree.focusables(element)
+            let controls = tree.focusables(node.navigationProjection(of: element) ?? element)
             if !controls.contains(where: { $0.0 == focus.focusedID }), let first = controls.first { focus.setFocus(first.0) }
         case .surface:
             let previous = focus.focusedID
             if let id = element.focusableControlID { focus.setFocus(id) }
-            let outcome = respond(node, to: mouse, hit: hit, theme: theme)
-            if case .repaint = outcome, previous != focus.focusedID { return .rebuild(nil) }
+            let outcome = respond(node, to: mouse, hit: hit, theme: theme, capturePath: path)
+            if case let .invalidateLayout(target, callback, _) = outcome, previous != focus.focusedID {
+                return .invalidateLayout(target, onCommit: callback, result: .rebuild(action: outcome?.event.action))
+            }
+            if previous != focus.focusedID { return .rebuild(outcome?.event.action) }
             return outcome ?? .rebuild(nil)
         case let .custom(widget):
             let context = mouseContext(node, theme: theme)

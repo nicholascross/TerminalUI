@@ -12,7 +12,7 @@ struct PanelResizeTests {
         let peer = Element.panel(title: "Details", content: .text("details"))
             .layoutSizing(width: .flexible(minimum: 18))
         let resizable = pane.resizable(id: "files", edge: .trailing, showsHandle: false)
-        let engine = UIEngine(textSelectionEnabled: false, panelResizingEnabled: false)
+        let engine = UIEngine(textSelectionEnabled: false, pointerMotionEnabled: false)
         let raw = engine.render(.row([pane, peer]), width: 32, height: 4)
         let optedIn = engine.render(.row([resizable, peer]), width: 32, height: 4)
         let negotiated = engine.render(.layout(StackLayout(axis: .horizontal), children: [resizable, peer]), width: 32, height: 4)
@@ -177,7 +177,7 @@ struct PanelResizeTests {
 
 private struct ResizableRow: ResizableElementLayout {
     let stack = StackLayout(axis: .horizontal, spacing: 1)
-    let resizeAxis = StackLayout.Axis.horizontal
+    let resizesVertically = false
 
     func sizing(subviews: [LayoutSubview]) -> (width: LayoutPreference, height: LayoutPreference) {
         stack.sizing(subviews: subviews)

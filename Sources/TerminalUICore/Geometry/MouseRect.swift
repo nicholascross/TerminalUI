@@ -1,5 +1,5 @@
 /// Cell bounds in either canvas or terminal coordinates.
-package struct MouseRect {
+package struct MouseRect: Equatable {
     package let column: Int
     package let row: Int
     package let width: Int

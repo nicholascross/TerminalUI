@@ -11,7 +11,8 @@ struct RawStackLayout: ContainerLayout, ResizableElementLayout {
     var measurementKey: AnyHashable? { Measurement(axis: axis, spacing: spacing) }
     var usesRawChildSizing: Bool { true }
     var hasOrderedDisjointPlacements: Bool { true }
-    var resizeAxis: StackLayout.Axis { axis }
+    var placesAllVisibleChildren: Bool { true }
+    var resizesVertically: Bool { axis == .vertical }
 
     func planResize(
         _ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?,

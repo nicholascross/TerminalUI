@@ -4,15 +4,18 @@ import TerminalUICore
 /// Selectable cells are available when the corresponding scene has been composed.
 package final class InputGeometry {
     package private(set) var root: LayoutNode?
+    package private(set) var navigationProjection: Element?
     private var selectableCells: [Int: [Int: SelectableCell]]
 
-    package init(root: LayoutNode, selectableCells: [Int: [Int: SelectableCell]] = [:]) {
+    package init(root: LayoutNode, navigationProjection: Element? = nil, selectableCells: [Int: [Int: SelectableCell]] = [:]) {
         self.root = root
+        self.navigationProjection = navigationProjection
         self.selectableCells = selectableCells
     }
 
     package func invalidate() {
         root = nil
+        navigationProjection = nil
         selectableCells = [:]
     }
 

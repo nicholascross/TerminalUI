@@ -7,11 +7,12 @@ package enum InteractionOutcome {
     case repaint(RepaintTarget)
     case rebuild(UIAction?)
     case textSelection(copy: String?)
-    case invalidateLayout(LayoutNode, onCommit: (@MainActor () -> Void)?)
+    case invalidateLayout(RepaintTarget, onCommit: (@MainActor () -> Void)?, result: UIEventResult = .repaint)
 
     package var event: UIEventResult {
         switch self {
-        case .unchanged, .repaint, .textSelection, .invalidateLayout: .repaint
+        case .unchanged, .repaint, .textSelection: .repaint
+        case let .invalidateLayout(_, _, result): result
         case let .rebuild(action): .rebuild(action: action)
         }
     }

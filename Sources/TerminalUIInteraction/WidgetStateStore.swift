@@ -35,11 +35,11 @@ package final class WidgetStateStore {
 
     func respond(
         to event: TerminalEvent, on element: Element, hit: SurfaceHit? = nil, focused: Bool, theme: Theme,
-        geometry: (any SurfaceInputGeometry)? = nil,
+        geometry: (any SurfaceInputGeometry)? = nil, effects: SurfaceInputEffects? = nil,
     ) -> UIEventResult? {
         guard case let .surface(surface) = element.kind, let id = surface.id else { return nil }
         let context = SurfaceEventContext(id: id, focused: focused, theme: theme, submitID: element.submitID,
-                                          geometry: geometry, resources: resources, actionIDs: surface.actionIDs)
+                                          geometry: geometry, resources: resources, actionIDs: surface.actionIDs, effects: effects)
         if let key = surface.stateKey {
             return surface.content.respond(to: event, hit: hit, context: context, state: &self[key].surface)
         }

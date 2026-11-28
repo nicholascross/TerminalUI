@@ -23,14 +23,19 @@ package struct KeyboardRouter {
         let previousFocus = focus.focusedID
         focus.synchronize(root)
         var repaintTarget: WidgetStateKey?
-        let result = handleKey(key, in: root, theme: theme, repaintTarget: &repaintTarget)
+        let effects = SurfaceInputEffects()
+        let result = handleKey(key, in: root, theme: theme, repaintTarget: &repaintTarget, effects: effects)
+        if effects.needsLayout, let repaintTarget {
+            return .invalidateLayout(.state(repaintTarget), onCommit: nil, result: result)
+        }
         if result == .repaint, previousFocus == focus.focusedID, let repaintTarget {
             return .repaint(.state(repaintTarget))
         }
         return .rebuild(result.action)
     }
 
-    private func handleKey(_ key: KeyEvent, in root: Element, theme: Theme, repaintTarget: inout WidgetStateKey?) -> UIEventResult {
+    private func handleKey(_ key: KeyEvent, in root: Element, theme: Theme, repaintTarget: inout WidgetStateKey?,
+                           effects: SurfaceInputEffects) -> UIEventResult {
         let active = tree.modal(root) ?? root
         if let result = shortcuts.route(key, in: root, active: active) {
             if let action = result.action,
@@ -57,7 +62,7 @@ package struct KeyboardRouter {
         if key == .escape, let id = active.modalID { return .rebuild(action: .dismissRequested(id)) }
         guard let control = controls.first(where: { $0.0 == focus.focusedID })?.1 else { return .rebuild(action: nil) }
         if let binding = control.focusKeyActions.first(where: { $0.key == key }) {
-            focus.setFocus(binding.destination)
+            if controls.contains(where: { $0.0 == binding.destination }) { focus.setFocus(binding.destination) }
             return .rebuild(action: nil)
         }
         if let binding = control.keyActions.first(where: { $0.key == key }) {
@@ -66,32 +71,34 @@ package struct KeyboardRouter {
             }
             return .rebuild(action: .activated(binding.actionID))
         }
-        let result = handleControl(key, control: control, theme: theme)
-        if result == .repaint { repaintTarget = control.stateKey }
-        if result.action == .unhandledKey(key),
+        let result = handleControl(key, control: control, theme: theme, effects: effects, repaintTarget: &repaintTarget)
+        if !effects.needsLayout, result.action == .unhandledKey(key),
            let group = tree.focusGroup(in: active, matching: { group, _, policy in
                policy.fallbackKeys.contains(key) && tree.containsFocus(group, id: focus.focusedID)
            }), let delegate = group.focusDelegate, let policy = group.focusDelegation {
-            return handleDelegatedKey(key, delegate: delegate, policy: policy, theme: theme)
+            return handleDelegatedKey(key, delegate: delegate, policy: policy, theme: theme, effects: effects, repaintTarget: &repaintTarget)
         }
         return result
     }
 
     private func handleDelegatedKey(
         _ key: KeyEvent, delegate: Element, policy: ElementContainer.FocusDelegation, theme: Theme,
+        effects: SurfaceInputEffects, repaintTarget: inout WidgetStateKey?,
     ) -> UIEventResult {
-        let result = handleControl(key, control: delegate, theme: theme)
+        let result = handleControl(key, control: delegate, theme: theme, effects: effects, repaintTarget: &repaintTarget)
         if let action = result.action, let id = delegate.controlID, policy.requestsFocusAfter(action, id) {
             focus.focusGroupAfterUpdate(id)
         }
         return result
     }
 
-    private func handleControl(_ key: KeyEvent, control: Element, theme: Theme) -> UIEventResult {
+    private func handleControl(_ key: KeyEvent, control: Element, theme: Theme, effects: SurfaceInputEffects,
+                               repaintTarget: inout WidgetStateKey?) -> UIEventResult {
         switch control.kind {
         case .surface:
-            return states.respond(to: .key(key), on: control, focused: true, theme: theme)
-                ?? .rebuild(action: .unhandledKey(key))
+            let result = states.respond(to: .key(key), on: control, focused: true, theme: theme, effects: effects)
+            if result == .repaint || effects.needsLayout { repaintTarget = control.stateKey }
+            return result ?? (effects.needsLayout ? .repaint : .rebuild(action: .unhandledKey(key)))
         case let .custom(widget):
             switch widget.respond(to: key, context: WidgetEventContext(focused: true, theme: theme)) {
             case .unhandled: return .rebuild(action: .unhandledKey(key))
@@ -100,7 +107,8 @@ package struct KeyboardRouter {
             }
         case let .container(container):
             if let delegate = control.focusDelegate, let policy = control.focusDelegation {
-                return handleDelegatedKey(key, delegate: delegate, policy: policy, theme: theme)
+                return handleDelegatedKey(key, delegate: delegate, policy: policy, theme: theme,
+                                          effects: effects, repaintTarget: &repaintTarget)
             }
             guard container.viewport != nil, let stateID = control.stateKey else { break }
             let viewport = states[stateID].viewport
@@ -117,6 +125,7 @@ package struct KeyboardRouter {
             default: return .rebuild(action: .unhandledKey(key))
             }
             states[stateID].viewport.requestedOffset = requested
+            repaintTarget = stateID
             return .repaint
         default: break
         }

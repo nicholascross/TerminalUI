@@ -9,5 +9,6 @@ public struct RenderingMetrics: Equatable, Sendable {
 
 package final class RenderingStatistics {
     package var metrics = RenderingMetrics()
+    package var placementOmissionRevision = 0
     package init() {}
 }
