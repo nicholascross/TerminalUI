@@ -26,7 +26,7 @@ package struct KeyboardRouter {
         let effects = SurfaceInputEffects()
         let result = handleKey(key, in: root, theme: theme, repaintTarget: &repaintTarget, effects: effects)
         if effects.needsLayout, let repaintTarget {
-            return .invalidateLayout(.state(repaintTarget), onCommit: nil, result: result)
+            return .invalidateLayout(.state(repaintTarget), result: result)
         }
         if result == .repaint, previousFocus == focus.focusedID, let repaintTarget {
             return .repaint(.state(repaintTarget))
@@ -111,7 +111,7 @@ package struct KeyboardRouter {
                                           effects: effects, repaintTarget: &repaintTarget)
             }
             guard container.viewport != nil, let stateID = control.stateKey else { break }
-            let viewport = states[stateID].viewport
+            let viewport = states.viewport(for: stateID)
             let step = max(1, viewport.resolved?.pageSize ?? 1)
             let limit = viewport.resolved?.limit ?? 4096
             let requested: Int
@@ -124,7 +124,7 @@ package struct KeyboardRouter {
             case .end: requested = viewport.resolved?.limit ?? 0
             default: return .rebuild(action: .unhandledKey(key))
             }
-            states[stateID].viewport.requestedOffset = requested
+            states.requestScroll(to: requested, in: stateID)
             repaintTarget = stateID
             return .repaint
         default: break

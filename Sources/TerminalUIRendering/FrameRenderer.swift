@@ -5,9 +5,10 @@ import TerminalUILayoutEngine
 struct RenderEnvironment {
     let theme: Theme
     let focusedID: String?
+    var capturedPath: Set<ObjectIdentifier>?
 }
 
-/// Owns retained rendering and geometry lifetime; input services never receive this object.
+/// Owns the live scene and the lifetime of its published input geometry.
 final class FrameRenderer {
     private enum Repaint {
         case full, target(RepaintTarget), targets([RepaintTarget]), selection
@@ -94,6 +95,17 @@ final class FrameRenderer {
             invalidate()
             return
         }
+        repaintAfterLayoutChange(at: node)
+    }
+
+    func applyResize(_ allocation: StackResizeAllocation?, to node: LayoutNode, commit: ResizeCommit?) -> Bool {
+        guard layoutRoot?.applyResize(allocation, to: node) == true else { return false }
+        if let commit { states.rememberLayoutSize(commit.size, for: commit.key) }
+        repaintAfterLayoutChange(at: node)
+        return true
+    }
+
+    private func repaintAfterLayoutChange(at node: LayoutNode) {
         hasLayoutDamage = true
         repaint(.node(node))
     }
@@ -182,7 +194,7 @@ final class FrameRenderer {
             UIEvaluationPhase.perform("placement") {
                 for (node, surface, size, revealsContent) in pending {
                     let plan = placement.surface(surface, of: node, size: size)
-                    node.mouse?.surface = plan.input
+                    node.publishSurfaceInput(plan.input)
                     preparedSurfaces[ObjectIdentifier(node)] = PreparedSurface(size: size, revealsContent: revealsContent, plan: plan)
                 }
             }
@@ -210,8 +222,8 @@ final class FrameRenderer {
         let placement = layoutRoot.map { framePlacement($0, environment: environment) }
         let repaintPaths: [[LayoutNode]]
         var canvas: Canvas
-        if let previous = consume previous, let layoutRoot, let placement,
-           let paths = pathsForPendingRepaint(in: layoutRoot, placement: placement) {
+        if let previous = consume previous, let layoutRoot,
+           let paths = pathsForPendingRepaint(in: layoutRoot, theme: theme) {
             repaintPaths = paths
             canvas = previous
         } else {
@@ -248,11 +260,11 @@ final class FrameRenderer {
         return frame(from: canvas, selection: selection(geometry), theme: theme)
     }
 
-    private func pathsForPendingRepaint(in root: LayoutNode, placement: FramePlacement) -> [[LayoutNode]]? {
+    private func pathsForPendingRepaint(in root: LayoutNode, theme: Theme) -> [[LayoutNode]]? {
         let targets: [RepaintTarget]
         switch pendingRepaint {
         case let .target(target):
-            return root.repaintPath(to: target).map { [checkingAllocation(for: $0, placement: placement)] }
+            return root.repaintPath(to: target).map { [checkingAllocation(for: $0, theme: theme)] }
         case let .targets(damage): targets = damage
         default: return nil
         }
@@ -260,7 +272,7 @@ final class FrameRenderer {
         for target in targets {
             guard var path = root.repaintPath(to: target) else { return nil }
             if paths.contains(where: { path.starts(with: $0, by: { $0 === $1 }) }) { continue }
-            path = checkingAllocation(for: path, placement: placement)
+            path = checkingAllocation(for: path, theme: theme)
             // A recomposed ancestor already includes damage in any of its descendants.
             paths.removeAll { $0.starts(with: path, by: { $0 === $1 }) }
             paths.append(path)
@@ -268,21 +280,17 @@ final class FrameRenderer {
         return paths
     }
 
-    private func checkingAllocation(for path: [LayoutNode], placement: FramePlacement) -> [LayoutNode] {
+    private func checkingAllocation(for path: [LayoutNode], theme: Theme) -> [LayoutNode] {
         guard hasLayoutDamage, path.count > 1 else { return path }
-        return UIEvaluationPhase.perform("placement") { pathWithStableAncestors(path, placement: placement) }
+        return UIEvaluationPhase.perform("placement") { pathWithStableAncestors(path, theme: theme) }
     }
 
     /// A changed child assignment can expose old cells or move a sibling. Recompose the first
     /// ancestor whose assignments changed, reusing its new plan when painting.
-    private func pathWithStableAncestors(_ path: [LayoutNode], placement: FramePlacement) -> [LayoutNode] {
+    private func pathWithStableAncestors(_ path: [LayoutNode], theme: Theme) -> [LayoutNode] {
         for (index, node) in path.dropLast().enumerated() {
-            guard let size = node.mouse?.bounds.size, let previous = node.contentPlacement else {
-                return Array(path.prefix(index + 1))
-            }
-            if node.placement(at: size) != nil { continue }
-            let current = placement.content(node.element.container?.layout ?? .fill, of: node, size: size)
-            if !previous.hasSameAssignments(as: current) {
+            guard let size = node.mouse?.bounds.size,
+                  measurement.hasStableChildAssignments(in: node, size: size, theme: theme) else {
                 return Array(path.prefix(index + 1))
             }
         }

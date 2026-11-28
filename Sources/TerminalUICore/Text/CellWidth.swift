@@ -1,7 +1,8 @@
 /// A conservative display-column policy for common modern terminal emulators.
 /// Ambiguous-width characters use one cell. Actual emoji widths vary by terminal.
 public enum CellWidth {
-    package static func length(of text: String) -> Int {
+    /// Returns the display width of a text run, limited to the terminal's 4096-cell budget.
+    public static func length(of text: String) -> Int {
         text.prefix(4096).reduce(0) { min(4096, $0 + max(1, width(of: $1))) }
     }
 

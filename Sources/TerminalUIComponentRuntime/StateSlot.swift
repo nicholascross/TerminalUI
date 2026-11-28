@@ -1,7 +1,7 @@
 import TerminalUICore
 
 @MainActor
-package protocol AnyStateSlot: AnyObject {
+protocol AnyStateSlot: AnyObject {
     var subscribers: Set<String> { get set }
     func detach()
 }
@@ -13,9 +13,9 @@ package final class StateSlot<Value>: AnyStateSlot {
     private weak var driver: UpdateDriver?
     private var attached = true
     private let equals: ((Value, Value) -> Bool)?
-    package var subscribers: Set<String> = []
+    var subscribers: Set<String> = []
 
-    package init(_ value: Value, driver: UpdateDriver, equals: ((Value, Value) -> Bool)?) {
+    init(_ value: Value, driver: UpdateDriver, equals: ((Value, Value) -> Bool)?) {
         self.value = value; self.driver = driver; self.equals = equals
     }
 
@@ -41,7 +41,7 @@ package final class StateSlot<Value>: AnyStateSlot {
         driver?.changed(subscribers)
     }
 
-    package func detach() {
+    func detach() {
         attached = false; subscribers.removeAll()
     }
 }
@@ -50,7 +50,7 @@ package final class StateSlot<Value>: AnyStateSlot {
 package final class MountContext {
     private unowned let record: MountedComponent
     private unowned let driver: UpdateDriver
-    package init(record: MountedComponent, driver: UpdateDriver) {
+    init(record: MountedComponent, driver: UpdateDriver) {
         self.record = record; self.driver = driver
     }
 

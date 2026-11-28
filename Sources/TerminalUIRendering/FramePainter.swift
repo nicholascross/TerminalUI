@@ -27,7 +27,7 @@ struct FramePainter {
         let width = rect.width, height = rect.height
         let inherited = scope.inherited
         let element = node.element
-        node.mouse = nil
+        node.clearGeometry()
         guard element.isVisible, width > 0, height > 0 else { return }
         statistics.metrics.paints += 1
         let descendantStyle = inherited.merging(element.styleOverride)
@@ -40,14 +40,15 @@ struct FramePainter {
                         style: blankStyle)
         }
         let content = rect.inset(by: element.insets)
-        if element.viewport == nil { node.discardPlacementIfSizeChanged(to: content.size) }
+        node.beginPlacement(contentSize: content.size)
         guard content.width > 0, content.height > 0 else { return }
         let active = scope.enabled && element.isEnabled
         let bounds = scope.terminalBounds(of: content)
         let clip = scope.clip.intersecting(bounds)
-        node.mouse = MouseGeometry(bounds: bounds, clip: clip, enabled: active)
+        node.publishGeometry(bounds: bounds, clip: clip, enabled: active)
         let intersectsViewport = content.row < canvas.visibleRows.upperBound && content.row + content.height > canvas.visibleRows.lowerBound
-        guard intersectsViewport || node.isOnCapturedPath || placement.containsTarget(node) else {
+        guard intersectsViewport || environment.capturedPath?.contains(ObjectIdentifier(node)) == true
+                || placement.containsTarget(node) else {
             placement.resolveParticipation(in: node, size: content.size)
             return
         }
@@ -94,9 +95,9 @@ struct FramePainter {
         _ layout: ElementContainer.Layout, node: LayoutNode, context: ElementPaintContext, children: PaintScope,
         targeted: Bool, canvas: inout Canvas,
     ) {
-        let placed = placement.content(layout, of: node, size: context.content.size)
+        let placed = placement.content(of: node, size: context.content.size)
         let repaintTarget = children.repaintPath?.first
-        for child in placed.unplaced where repaintTarget == nil || child === repaintTarget { child.mouse = nil }
+        for child in placed.unplaced where repaintTarget == nil || child === repaintTarget { child.clearGeometry() }
         switch layout {
         case .overlay:
             paintOverlay(placed, context: context, children: children, targeted: targeted, canvas: &canvas)
@@ -152,7 +153,7 @@ struct FramePainter {
             }
             return PlacedResizeHandle(index: index, target: target, bounds: hit)
         }
-        if !handles.isEmpty { node.mouse?.resize = StackResizeGeometry(allocation: allocation, handles: handles) }
+        node.publishResizeHandles(handles, allocation: allocation)
     }
 }
 

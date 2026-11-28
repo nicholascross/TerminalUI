@@ -8,7 +8,7 @@ extension FramePainter {
         switch context.element.kind {
         case let .surface(surface):
             let placed = placement.surface(surface, of: node, size: context.content.size)
-            node.mouse?.surface = placed.input
+            node.publishSurfaceInput(placed.input)
             placed.draw(in: &canvas, context: context)
         case let .custom(widget):
             context.draw(widget, in: &canvas)

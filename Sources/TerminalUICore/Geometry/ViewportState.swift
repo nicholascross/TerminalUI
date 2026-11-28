@@ -1,13 +1,13 @@
 /// Offset and limits are in the owning surface's units. Page size is the step for paging that surface.
-package struct ResolvedViewport: Equatable {
-    package let offset: Int
-    package let limit: Int
-    package let pageSize: Int
+public struct ResolvedViewport: Equatable {
+    public let offset: Int
+    public let limit: Int
+    public let pageSize: Int
 
-    package init(offset: Int, limit: Int, pageSize: Int) {
-        self.offset = offset
-        self.limit = limit
-        self.pageSize = pageSize
+    public init(offset: Int, limit: Int, pageSize: Int) {
+        self.limit = max(0, limit)
+        self.offset = min(self.limit, max(0, offset))
+        self.pageSize = max(0, pageSize)
     }
 }
 

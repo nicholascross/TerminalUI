@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 root = Path(__file__).resolve().parent.parent
@@ -48,6 +49,11 @@ let package = Package(name: "ExternalConsumers", dependencies: [
 ], targets: [
     .executableTarget(name: "HighConsumer", dependencies: [.product(name: "TerminalUI", package: "TerminalUI")]),
     .executableTarget(name: "EngineConsumer", dependencies: [.product(name: "TerminalUIEngine", package: "TerminalUI")]),
+    .executableTarget(name: "EditorConsumer", dependencies: [
+        .product(name: "TerminalUIEngine", package: "TerminalUI"),
+        .product(name: "TerminalUI", package: "TerminalUI"),
+        .product(name: "TerminalUIBridge", package: "TerminalUI")
+    ]),
     .executableTarget(name: "ArgumentConsumer", dependencies: [
         .product(name: "TerminalUI", package: "TerminalUI"),
         .product(name: "TerminalUIArgumentParser", package: "TerminalUI"),
@@ -62,10 +68,16 @@ let package = Package(name: "ExternalConsumers", dependencies: [
 ])
 '''.replace('ROOT', json.dumps(str(root)))
     (package / 'Package.swift').write_text(manifest)
-    for target in ['HighConsumer', 'EngineConsumer', 'BridgeConsumer', 'ArgumentConsumer']:
+    for target in ['HighConsumer', 'EngineConsumer', 'BridgeConsumer', 'ArgumentConsumer', 'EditorConsumer']:
         (package / 'Sources' / target).mkdir(parents=True)
     (package / 'Sources/HighConsumer/Main.swift').write_text((root / 'Tests/Fixtures/PublicAPIConsumer/Consumer.swift').read_text())
     (package / 'Sources/ArgumentConsumer/Main.swift').write_text((root / 'Tests/Fixtures/ArgumentApplicationConsumer/Main.swift').read_text())
+    editor_target = package / 'Sources/EditorConsumer'
+    for fixture in sorted((root / 'Tests/Fixtures/IndependentEditorConsumer').glob('*.swift')):
+        (editor_target / fixture.name).write_text(fixture.read_text())
+    for name in ['EditorCoordinates.swift', 'EditorSurface.swift']:
+        original = root / 'Sources/TerminalUICore/Widgets' / name
+        (editor_target / name).write_text('import TerminalUIEngine\n' + original.read_text())
     (package / 'Sources/EngineConsumer/Main.swift').write_text('''import TerminalUIEngine
 struct Widget: TerminalUIEngine.CustomWidget {
     var id: String? { "widget" }
@@ -124,13 +136,32 @@ import TerminalUIChroma
 ''')
     # Reuse the workspace build cache; the consumers themselves have no package access.
     build = ['swift', 'build', '--package-path', str(package), '--scratch-path', str(root / '.build'), '-j', '4']
-    for product in ['HighConsumer', 'EngineConsumer', 'BridgeConsumer', 'ArgumentConsumer']:
+    for product in ['HighConsumer', 'EngineConsumer', 'BridgeConsumer', 'ArgumentConsumer', 'EditorConsumer']:
         run(build + ['--product', product])
     bin_path = Path(run(build + ['--show-bin-path']).strip())
     preview = run([str(bin_path / 'HighConsumer'), '--preview'])
     assert 'Workspace' in preview
     run([str(bin_path / 'EngineConsumer')])
     run([str(bin_path / 'BridgeConsumer')])
+    editor_consumer = bin_path / 'EditorConsumer'
+    run([str(editor_consumer)])
+    print('Independent editor sources: both editor modes matched styled frames, focus, actions and render work counts')
+    if sys.platform == 'linux':
+        from pty_support import TerminalSession
+
+        editor_results = []
+        for arguments in [(), ('--built-in',)]:
+            with TerminalSession(editor_consumer, '--terminal', *arguments, columns=10, rows=2) as session:
+                session.wait('gg')
+                # One input batch must place the caret against the wheel's new viewport before typing.
+                session.send(b'\x1b[<64;1;1M\x1b[<0;1;1M!')
+                session.wait('!dd')
+                session.stop()
+                final = re.search(rb'Editor final value: (.*)\r?\nEditor view calls: (\d+)', session.history)
+                assert final and final[1].strip() == b'aa|bb|cc|!dd|ee|ff|gg|hh', session.history
+                editor_results.append(final[2])
+        assert editor_results[0] == editor_results[1], editor_results
+        print('Independent editor PTY: batched wheel, caret placement, text edit and retained view-call parity passed')
     assert 'typed-external-preview' in run([str(bin_path / 'ArgumentConsumer'), '--message', 'typed-external-preview', '--preview'])
     for args, exit_code in [(['--message', 'do-not-build', '--help'], 0),
                             (['--message', 'do-not-build', '--unknown'], 64), (['--message'], 64)]:
@@ -199,7 +230,15 @@ import TerminalUIChroma
     print(f'Package extension boundary: {len(sources)} relocated source files compiled and executed with frame, input and work-count parity')
 
     denied = implementations / 'Denied.swift'
-    denied.write_text('import TerminalUICore\nlet extensionPoint: (any ElementSurface)? = nil\n')
-    result = subprocess.run(compiler + [str(denied)], text=True, capture_output=True)
-    assert result.returncode != 0 and "cannot find type 'ElementSurface'" in result.stderr, result.stderr
-    print('Independent package: public widget/layout paths work and the package surface contract is inaccessible')
+    for module, symbol, type_name in [
+        ('TerminalUICore', 'ElementSurface', '(any ElementSurface)'),
+        ('TerminalUICore', 'SurfaceState', 'SurfaceState'),
+        ('TerminalUICore', 'SurfaceLayoutMemo', 'SurfaceLayoutMemo'),
+        ('TerminalUICore', 'ElementPaintContext', 'ElementPaintContext'),
+        ('TerminalUICore', 'TextSourceMap', 'TextSourceMap'),
+        ('TerminalUILayoutEngine', 'LayoutNode', 'LayoutNode'),
+    ]:
+        denied.write_text(f'import {module}\nlet implementation: {type_name}? = nil\n')
+        result = subprocess.run(compiler + [str(denied)], text=True, capture_output=True)
+        assert result.returncode != 0 and f"cannot find type '{symbol}'" in result.stderr, result.stderr
+    print('Independent packages can use retained surfaces through the provisional API while engine storage remains inaccessible')

@@ -6,17 +6,17 @@ import TerminalUIRuntime
 /// An optional presentation source and terminal-independent component harness.
 @MainActor
 package final class ComponentApplication: TerminalPresentationSource {
-    package typealias Scheduler = @MainActor (@escaping @MainActor () -> Void) -> Void
+    package typealias Scheduler = ComponentRuntime.Scheduler
     private let runtime: ComponentRuntime
     private let legacy: (any TerminalApplication)?
     private let fallback: (UIAction) -> Void
+    private let diagnostic: @MainActor (String) -> Void
     private var services = PresentationServices()
-    private var invalidated = false
 
     isolated deinit { runtime.unmount() }
 
     package var hasPendingUpdates: Bool {
-        invalidated || runtime.hasPendingUpdates
+        runtime.hasPendingUpdates
     }
 
     package var revision: UInt64 {
@@ -35,8 +35,9 @@ package final class ComponentApplication: TerminalPresentationSource {
     ) {
         legacy = nil
         fallback = onAction
+        self.diagnostic = diagnostic
         runtime = ComponentRuntime(makeRoot: { rootElement(lowerView(root)) }, schedule: schedule, diagnostic: diagnostic)
-        runtime.driver.applicationServices = self
+        runtime.connect(application: self, requestUpdate: services.requestUpdate)
     }
 
     /// Rebuilds the legacy view only for explicit invalidation or an unclaimed action.
@@ -47,21 +48,19 @@ package final class ComponentApplication: TerminalPresentationSource {
     ) {
         self.legacy = legacy
         fallback = { _ in }
+        self.diagnostic = diagnostic
         runtime = ComponentRuntime(makeRoot: { legacy.view() }, schedule: schedule, diagnostic: diagnostic)
-        runtime.driver.applicationServices = self
+        runtime.connect(application: self, requestUpdate: services.requestUpdate)
     }
 
     package func connect(_ services: PresentationServices) {
         self.services = services
-        runtime.connect(services)
+        runtime.connect(application: self, requestUpdate: services.requestUpdate)
     }
 
     @discardableResult
     package func resolve(invalidateRoot: Bool = false) -> Element {
-        if runtime.driver.transactionDepth > 0 { return runtime.resolve() }
-        let force = invalidateRoot || invalidated
-        invalidated = false
-        return runtime.resolve(invalidateRoot: force)
+        runtime.resolve(invalidateRoot: invalidateRoot)
     }
 
     package func focusDidChange(_ target: ScopedFocusTarget?) {
@@ -75,7 +74,7 @@ package final class ComponentApplication: TerminalPresentationSource {
         get { services.theme() }
         set {
             if let phase = UIEvaluationPhase.current {
-                runtime.driver.diagnostic("Theme mutation during \(phase) is not allowed")
+                diagnostic("Theme mutation during \(phase) is not allowed")
                 return
             }
             services.setTheme(newValue)
@@ -101,14 +100,13 @@ package final class ComponentApplication: TerminalPresentationSource {
     }
 
     package func invalidate() {
-        invalidated = true
-        runtime.driver.requestFlush()
+        runtime.invalidate()
     }
 
     /// Writes take effect immediately; resolution/output waits until the outermost scope exits.
     @discardableResult
     package func transaction<Result>(_ work: () throws -> Result) rethrows -> Result {
-        try runtime.driver.transaction(work)
+        try runtime.transaction(work)
     }
 
     /// `path` lists view IDs and ForEach item IDs from the root.
@@ -123,9 +121,7 @@ package final class ComponentApplication: TerminalPresentationSource {
     }
 
     package func focusedValue(of type: ObjectIdentifier, in scope: ViewScope?) -> AnyHashable? {
-        // Reads during evaluation subscribe to focus without recursively resolving their own body.
-        if runtime.driver.evaluating == nil { _ = resolve() }
-        return runtime.focusedValue(of: type, in: scope)
+        runtime.focusedValue(of: type, in: scope)
     }
 
     @discardableResult

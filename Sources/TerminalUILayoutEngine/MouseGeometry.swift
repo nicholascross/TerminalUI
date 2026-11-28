@@ -5,10 +5,10 @@ package struct MouseGeometry {
     package let bounds: MouseRect
     package let clip: MouseRect
     package let enabled: Bool
-    package var surface: (any SurfaceInputGeometry)?
-    package var resize: StackResizeGeometry?
+    package internal(set) var surface: (any SurfaceInputGeometry)?
+    package internal(set) var resize: StackResizeGeometry?
 
-    package init(bounds: MouseRect, clip: MouseRect, enabled: Bool) {
+    init(bounds: MouseRect, clip: MouseRect, enabled: Bool) {
         self.bounds = bounds
         self.clip = clip
         self.enabled = enabled
@@ -19,7 +19,7 @@ package struct StackResizeGeometry {
     package let allocation: StackResizeAllocation
     package let handles: [PlacedResizeHandle]
 
-    package init(allocation: StackResizeAllocation, handles: [PlacedResizeHandle]) {
+    init(allocation: StackResizeAllocation, handles: [PlacedResizeHandle]) {
         self.allocation = allocation
         self.handles = handles
     }

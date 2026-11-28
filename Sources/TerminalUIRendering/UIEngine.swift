@@ -42,8 +42,8 @@ public final class UIEngine {
         keyboard = KeyboardRouter(states: states, focus: focus, tree: tree,
                                   shortcuts: ScopeShortcutRouter())
         pointer = PointerRouter(states: states, focus: focus, tree: tree, motionEnabled: pointerMotionEnabled)
-        let measurement = LayoutMeasurer(resources: states.resources, preferredLayoutSize: { states[$0].preferredLayoutSize },
-                                         surfaceState: { states[$0].surface })
+        let measurement = LayoutMeasurer(resources: states.resources, preferredLayoutSize: states.preferredLayoutSize(for:),
+                                         surfaceState: states.surfaceState(for:))
         renderer = FrameRenderer(states: states, tree: tree, measurement: measurement,
                                  pointerMotionEnabled: pointerMotionEnabled, backdropFaintEnabled: backdropFaintEnabled)
     }
@@ -107,9 +107,7 @@ public final class UIEngine {
         let geometry = renderer.geometry
         let outcome = pointer.handle(mouse, geometry: geometry, theme: theme)
         if case let .textSelection(copy?) = outcome, !copy.isEmpty { copySelection(copy) }
-        let result = apply(outcome)
-        if case let .invalidateLayout(_, callback?, _) = outcome { commit(callback) }
-        return result
+        return apply(outcome, notifyResize: commit)
     }
 
     /// Returns a snapshot without terminal control sequences.
@@ -138,7 +136,7 @@ public final class UIEngine {
         var changedNavigation: Element?
         func paint(notifyCapture: Bool) -> CellGrid {
             renderer.renderGrid(width: width, height: height,
-                                environment: RenderEnvironment(theme: theme, focusedID: focusedID)) { geometry in
+                                environment: RenderEnvironment(theme: theme, focusedID: focusedID, capturedPath: pointer.capturedPath)) { geometry in
                 if notifyCapture {
                     changedNavigation = renderer.changedNavigationAfterPlacement()
                     if let changedNavigation, let root = geometry?.root {
@@ -191,13 +189,17 @@ public final class UIEngine {
         return apply(outcome)
     }
 
-    private func apply(_ outcome: InteractionOutcome) -> UIEventResult {
+    private func apply(
+        _ outcome: InteractionOutcome, notifyResize: (_ callback: @MainActor () -> Void) -> Void = { _ in },
+    ) -> UIEventResult {
         switch outcome {
         case .unchanged: break
         case let .repaint(target): renderer.repaint(target)
         case .rebuild: renderer.invalidate()
         case .textSelection: renderer.repaintTextSelection()
-        case let .invalidateLayout(target, _, _): renderer.invalidateLayout(for: target)
+        case let .invalidateLayout(target, _): renderer.invalidateLayout(for: target)
+        case let .resize(node, allocation, commit):
+            if renderer.applyResize(allocation, to: node, commit: commit), let notify = commit?.notify { notifyResize(notify) }
         }
         return outcome.event
     }

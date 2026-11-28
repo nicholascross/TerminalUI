@@ -35,7 +35,7 @@ package extension ElementSurface {
 }
 
 /// Per-engine resources, shared across measurement, placement and input. Resources own their eviction policy.
-package final class SurfaceResources {
+public final class SurfaceResources {
     private var values: [ObjectIdentifier: AnyObject] = [:]
 
     package let textLayouts: TextLayoutCache
@@ -46,12 +46,18 @@ package final class SurfaceResources {
         self.tracksSelectableText = tracksSelectableText
     }
 
-    package func shared<Resource: AnyObject>(_ type: Resource.Type, create: () -> Resource) -> Resource {
+    /// Shares a typed computation resource within one engine. The resource owns its storage budget.
+    public func shared<Resource: AnyObject>(_ type: Resource.Type, create: () -> Resource) -> Resource {
         let key = ObjectIdentifier(type)
         if let existing = values[key] as? Resource { return existing }
         let resource = create()
         values[key] = resource
         return resource
+    }
+
+    /// Counts rows using the terminal's ordinary text wrapping policy.
+    public func wrappedRowCount(_ text: String, width: Int) -> Int {
+        textLayouts.layout(text, width: width).lines.count
     }
 }
 

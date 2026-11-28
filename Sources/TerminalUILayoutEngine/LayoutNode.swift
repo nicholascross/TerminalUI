@@ -5,7 +5,7 @@ package struct ChildPlacement {
     package let node: LayoutNode
     package let rect: MouseRect
 
-    package init(node: LayoutNode, rect: MouseRect) {
+    init(node: LayoutNode, rect: MouseRect) {
         self.node = node
         self.rect = rect
     }
@@ -13,13 +13,13 @@ package struct ChildPlacement {
 
 /// Allocation in content coordinates, independent of clipping and viewport translation.
 package struct ContentPlacement {
-    package var children: [ChildPlacement]
-    package var unplaced: [LayoutNode]
+    package let children: [ChildPlacement]
+    package let unplaced: [LayoutNode]
     package let resize: StackResizeAllocation?
     package let resizeChildren: [LayoutNode]
     package let backdrop: ElementContainer.LayerPresentation.Backdrop?
 
-    package init(children: [ChildPlacement] = [], unplaced: [LayoutNode] = [],
+    init(children: [ChildPlacement] = [], unplaced: [LayoutNode] = [],
                  resize: StackResizeAllocation? = nil, resizeChildren: [LayoutNode] = [],
                  backdrop: ElementContainer.LayerPresentation.Backdrop? = nil) {
         self.children = children
@@ -29,7 +29,7 @@ package struct ContentPlacement {
         self.backdrop = backdrop
     }
 
-    package func hasSameAssignments(as other: Self) -> Bool {
+    func hasSameAssignments(as other: Self) -> Bool {
         children.count == other.children.count && zip(children, other.children).allSatisfy {
             $0.node === $1.node && $0.rect == $1.rect
         }
@@ -55,15 +55,14 @@ package final class LayoutNode {
     package private(set) var element: Element
     package private(set) var children: [LayoutNode]
     package var surfaceMemo = SurfaceLayoutMemo()
-    package var mouse: MouseGeometry?
-    package var isOnCapturedPath = false
+    package private(set) var mouse: MouseGeometry?
     /// A layout that can change paint order also supplies hit and overlap order.
     package var customPlacements: [ChildPlacement]? {
         guard case let .custom(strategy) = element.container?.layout,
               (strategy as? any ContainerLayout)?.hasOrderedDisjointPlacements != true else { return nil }
         return contentPlacement?.children
     }
-    package private(set) var contentPlacement: ContentPlacement? {
+    private(set) var contentPlacement: ContentPlacement? {
         didSet {
             let current = contentPlacement?.unplaced ?? []
             let previous = oldValue?.unplaced ?? []
@@ -80,8 +79,8 @@ package final class LayoutNode {
     private var hasNavigationParticipants = false
     package private(set) var requiresParticipationPlacement = false
     private var placementSize: WidgetSize?
-    package var resizeAllocation: StackResizeAllocation?
-    package let statistics: RenderingStatistics
+    package private(set) var resizeAllocation: StackResizeAllocation?
+    let statistics: RenderingStatistics
     private var measurements: [Int: WidgetSize] = [:]
     private var proposals: [LayoutProposal: WidgetSize] = [:]
     private var widthPreference: LayoutPreference?
@@ -168,29 +167,29 @@ package final class LayoutNode {
         }
     }
 
-    package func measurement(at width: Int) -> WidgetSize? {
+    func measurement(at width: Int) -> WidgetSize? {
         measurements[width]
     }
 
-    package func remember(_ size: WidgetSize, at width: Int) {
+    func remember(_ size: WidgetSize, at width: Int) {
         // A node can be proposed several widths by rows, panels and alignment.
         if measurements.count >= 4 { measurements.removeAll(keepingCapacity: true) }
         measurements[width] = size
     }
 
-    package func measurement(for proposal: LayoutProposal) -> WidgetSize? { proposals[proposal] }
+    func measurement(for proposal: LayoutProposal) -> WidgetSize? { proposals[proposal] }
 
-    package func preference(vertical: Bool) -> LayoutPreference? { vertical ? heightPreference : widthPreference }
+    func preference(vertical: Bool) -> LayoutPreference? { vertical ? heightPreference : widthPreference }
 
-    package func remember(_ preference: LayoutPreference, vertical: Bool) {
+    func remember(_ preference: LayoutPreference, vertical: Bool) {
         if vertical { heightPreference = preference } else { widthPreference = preference }
     }
 
-    package func placement(at size: WidgetSize) -> ContentPlacement? {
+    func placement(at size: WidgetSize) -> ContentPlacement? {
         placementSize == size ? contentPlacement : nil
     }
 
-    package func remember(_ placement: ContentPlacement, at size: WidgetSize) {
+    func remember(_ placement: ContentPlacement, at size: WidgetSize) {
         placementSize = size
         contentPlacement = placement
     }
@@ -201,8 +200,32 @@ package final class LayoutNode {
         parent?.changeOmissionCount(by: delta)
     }
 
-    package func discardPlacementIfSizeChanged(to size: WidgetSize) {
-        if let placementSize, placementSize != size { contentPlacement = nil }
+    package func clearGeometry() {
+        mouse = nil
+    }
+
+    /// The terminal bounds are viewport coordinates. Only ordinary containers cache
+    /// assignments at the visible size. Scrolling content has its own allocation.
+    package func beginPlacement(contentSize size: WidgetSize) {
+        if element.viewport == nil, let placementSize, placementSize != size { contentPlacement = nil }
+    }
+
+    package func publishGeometry(bounds: MouseRect, clip: MouseRect, enabled: Bool) {
+        mouse = MouseGeometry(bounds: bounds, clip: clip, enabled: enabled)
+    }
+
+    /// A local input refresh preserves the placed bounds and their effective clip.
+    package func publishSurfaceInput(_ input: (any SurfaceInputGeometry)?) {
+        mouse?.surface = input
+    }
+
+    package func publishResizeHandles(_ handles: [PlacedResizeHandle], allocation: StackResizeAllocation) {
+        if !handles.isEmpty { mouse?.resize = StackResizeGeometry(allocation: allocation, handles: handles) }
+    }
+
+    /// Until assignments resolve, the declaration provisionally admits its children.
+    package func admits(_ child: LayoutNode) -> Bool {
+        contentPlacement?.unplaced.contains(where: { $0 === child }) != true
     }
 
     /// Project the current admissions onto a declaration supplied by the caller. Keeping the
@@ -248,14 +271,26 @@ package final class LayoutNode {
     package func invalidateLayout(at node: LayoutNode? = nil) -> Bool {
         if let node {
             guard let path = path(to: node) else { return false }
-            node.surfaceMemo = SurfaceLayoutMemo()
-            for ancestor in path { ancestor.invalidateAllocation() }
+            invalidateLayout(along: path, endingAt: node)
         } else {
             surfaceMemo = SurfaceLayoutMemo()
             invalidateAllocation()
             for child in children { child.invalidateLayout() }
         }
         return true
+    }
+
+    /// Install a live resize allocation and retire measurements and assignments on its path together.
+    package func applyResize(_ allocation: StackResizeAllocation?, to node: LayoutNode) -> Bool {
+        guard let path = path(to: node) else { return false }
+        node.resizeAllocation = allocation
+        invalidateLayout(along: path, endingAt: node)
+        return true
+    }
+
+    private func invalidateLayout(along path: [LayoutNode], endingAt node: LayoutNode) {
+        node.surfaceMemo = SurfaceLayoutMemo()
+        for ancestor in path { ancestor.invalidateAllocation() }
     }
 
     private func invalidateAllocation() {
@@ -284,7 +319,7 @@ package final class LayoutNode {
         for child in children { child.invalidateMeasurements() }
     }
 
-    package func remember(_ size: WidgetSize, for proposal: LayoutProposal) {
+    func remember(_ size: WidgetSize, for proposal: LayoutProposal) {
         if proposals.count >= 8 { proposals.removeAll(keepingCapacity: true) }
         proposals[proposal] = size
     }

@@ -213,6 +213,33 @@ struct ComponentTests {
         #expect(app.metrics.scheduledFlushes == 1)
     }
 
+    @Test func `root invalidation survives first mount inside nested transactions`() {
+        let scheduler = ManualScheduler()
+        let probe = Probe()
+        let app = ComponentApplication(root: Editor(name: "one", probe: probe), schedule: scheduler.schedule)
+        var wakeups = 0
+        app.connect(.init(requestUpdate: { wakeups += 1 }))
+
+        app.transaction {
+            app.transaction {
+                app.invalidate()
+                _ = app.resolve()
+                #expect(probe.calls["one"] == 1)
+                #expect(app.hasPendingUpdates)
+            }
+            _ = app.resolve()
+            #expect(probe.calls["one"] == 1)
+            #expect(scheduler.work.isEmpty)
+        }
+
+        #expect(scheduler.work.count == 1)
+        scheduler.run()
+        #expect(wakeups == 1)
+        _ = app.resolve()
+        #expect(probe.calls["one"] == 2)
+        #expect(!app.hasPendingUpdates)
+    }
+
     @Test func `custom setter normalizes once and falls back only for unclaimed actions`() throws {
         let legacy = CustomBindingApplication()
         let app = ComponentApplication(legacy: legacy, schedule: { _ in })

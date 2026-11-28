@@ -46,6 +46,16 @@ public typealias WidgetMouseContext = TerminalUICore.WidgetMouseContext
 public typealias WidgetResponse = TerminalUICore.WidgetResponse
 public typealias WidgetSize = TerminalUICore.WidgetSize
 
+// Provisional retained surface extension contract.
+public typealias RetainedSurface = TerminalUICore.RetainedSurface
+public typealias RetainedSurfacePlacement = TerminalUICore.RetainedSurfacePlacement
+public typealias ResolvedViewport = TerminalUICore.ResolvedViewport
+public typealias SurfaceAllocation = TerminalUICore.SurfaceAllocation
+public typealias SurfaceDrawing = TerminalUICore.SurfaceDrawing
+public typealias SurfaceInput<Geometry> = TerminalUICore.SurfaceInput<Geometry>
+public typealias SurfaceMeasurement = TerminalUICore.SurfaceMeasurement
+public typealias SurfaceResources = TerminalUICore.SurfaceResources
+
 /// TerminalUIInput
 public typealias InputDecoder = TerminalUIInput.InputDecoder
 

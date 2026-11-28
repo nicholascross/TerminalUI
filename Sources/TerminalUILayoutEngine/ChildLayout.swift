@@ -1,7 +1,7 @@
 import TerminalUICore
 
 /// Binds a layout strategy to the children it measures, places and optionally resizes.
-package struct ChildLayout {
+struct ChildLayout {
     struct Resize {
         let strategy: any ResizableElementLayout
         let panels: [Int: StackChildResize]
@@ -14,24 +14,24 @@ package struct ChildLayout {
     }
 
     let strategy: any ElementLayout
-    package let children: [LayoutNode]
+    fileprivate let children: [LayoutNode]
     let subviews: [LayoutSubview]
     let alignment: Alignment?
     let resize: Resize?
 
-    package func sizeThatFits(_ proposal: LayoutProposal) -> WidgetSize {
+    func sizeThatFits(_ proposal: LayoutProposal) -> WidgetSize {
         if let resize { return resize.plan(proposal, subviews: subviews, alignment: alignment).size }
         return strategy.sizeThatFits(proposal, subviews: subviews)
     }
 
-    package func sizeThatFits(width: Int) -> WidgetSize {
+    func sizeThatFits(width: Int) -> WidgetSize {
         if let layout = strategy as? any ContainerLayout, resize == nil {
             return layout.sizeThatFits(width: width, subviews: subviews)
         }
         return sizeThatFits(LayoutProposal(width: width))
     }
 
-    package func place(in size: WidgetSize) -> (placements: [LayoutPlacement], resize: StackResizeAllocation?) {
+    fileprivate func place(in size: WidgetSize) -> (placements: [LayoutPlacement], resize: StackResizeAllocation?) {
         if let resize {
             let plan = resize.plan(LayoutProposal(width: size.width, height: size.height), subviews: subviews, alignment: alignment)
             return (plan.placements, plan.resize)
@@ -49,7 +49,7 @@ package extension LayoutNode {
         return nil
     }
 
-    func resizeDecoration(vertical: Bool) -> Int {
+    fileprivate func resizeDecoration(vertical: Bool) -> Int {
         let insets = element.insets
         let padding = vertical ? insets.top + insets.bottom : insets.leading + insets.trailing
         let inner: Int
@@ -64,7 +64,7 @@ package extension LayoutNode {
     }
 }
 
-package extension LayoutMeasurer {
+extension LayoutMeasurer {
     /// Width-based strategies can switch to negotiated sizing for an active resize allocation.
     func childLayout(
         _ layout: ElementContainer.Layout, of node: LayoutNode, theme: Theme, negotiatedOnly: Bool = false,
@@ -104,5 +104,70 @@ package extension LayoutMeasurer {
                 return WidgetSize(width: measured.0, height: measured.1)
             }
         }
+    }
+
+    /// Resolve and retain child assignments in the container's untranslated content coordinates.
+    package func placeContent(in node: LayoutNode, size: WidgetSize, theme: Theme) -> ContentPlacement {
+        if let retained = node.placement(at: size) { return retained }
+        let resolved = resolveContent(in: node, size: size, theme: theme)
+        node.remember(resolved, at: size)
+        return resolved
+    }
+
+    /// Re-resolve invalidated assignments once so the next paint can reuse them.
+    package func hasStableChildAssignments(in node: LayoutNode, size: WidgetSize, theme: Theme) -> Bool {
+        guard let previous = node.contentPlacement else { return false }
+        if node.placement(at: size) != nil { return true }
+        let current = placeContent(in: node, size: size, theme: theme)
+        return previous.hasSameAssignments(as: current)
+    }
+
+    private func resolveContent(in node: LayoutNode, size: WidgetSize, theme: Theme) -> ContentPlacement {
+        let rect = MouseRect(column: 0, row: 0, width: size.width, height: size.height)
+        let layout = node.element.container?.layout ?? .fill
+        switch layout {
+        case .fill:
+            return ContentPlacement(children: node.children.prefix(1).map { ChildPlacement(node: $0, rect: rect) })
+        case .custom:
+            guard let strategy = childLayout(layout, of: node, theme: theme) else { return ContentPlacement() }
+            let plan = strategy.place(in: size)
+            return assignedContent(plan.placements, children: strategy.children, size: size, resize: plan.resize)
+        case .overlay:
+            let base = ChildPlacement(node: node.children[0], rect: rect)
+            let top = node.children[1]
+            guard let presentation = top.element.layerPresentation else {
+                return ContentPlacement(children: [base, ChildPlacement(node: top, rect: rect)])
+            }
+            let desired = presentation.fit(size, { width in
+                let measured = measure(top, width: width, theme: theme)
+                return WidgetSize(width: measured.0, height: measured.1)
+            }, { proposal in
+                measure(top, proposal: proposal, theme: theme)
+            })
+            let width = min(size.width, desired.width), height = min(size.height, desired.height)
+            let layer = MouseRect(column: Alignment.offset(presentation.horizontal, in: size.width - width),
+                                  row: Alignment.offset(presentation.vertical, in: size.height - height),
+                                  width: width, height: height)
+            return ContentPlacement(children: [base, ChildPlacement(node: top, rect: layer)], backdrop: presentation.backdrop)
+        }
+    }
+
+    private func assignedContent(
+        _ placements: [LayoutPlacement], children: [LayoutNode], size: WidgetSize, resize: StackResizeAllocation?,
+    ) -> ContentPlacement {
+        var assignments: [ChildPlacement] = []
+        var placed = Set<Int>()
+        for placement in placements where children.indices.contains(placement.index) && placed.insert(placement.index).inserted {
+            let left = min(size.width, placement.x), top = min(size.height, placement.y)
+            let rect = MouseRect(column: left, row: top, width: min(size.width - left, placement.size.width),
+                                 height: min(size.height - top, placement.size.height))
+            assignments.append(ChildPlacement(node: children[placement.index], rect: rect))
+        }
+        var unplaced: [LayoutNode] = []
+        if placed.count != children.count {
+            unplaced = children.enumerated().compactMap { placed.contains($0.offset) ? nil : $0.element }
+        }
+        return ContentPlacement(children: assignments, unplaced: unplaced, resize: resize,
+                                resizeChildren: resize == nil ? [] : children)
     }
 }

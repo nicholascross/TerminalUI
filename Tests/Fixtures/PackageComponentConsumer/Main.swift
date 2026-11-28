@@ -85,8 +85,8 @@ struct PackageComponentConsumer {
         let spans = [TextSpan(document, role: .accent)]
         let button = relocated ? Element.surface(ButtonSurface(title: "Select"), id: "button", focusable: true)
             : .button("Select", id: "button")
-        let editor = relocated ? Element.surface(EditorSurface(value: "draft", placeholder: "", multiline: false),
-                                                  id: "editor", focusable: true, retainsState: true, stateVariant: false)
+        let editor = relocated ? Element.retainedSurface(EditorSurface(value: "draft", placeholder: "", multiline: false),
+                                                  id: "editor", focusable: true, stateVariant: false)
             : .textField(id: "editor", value: "draft")
         let listElement = relocated ? Element.surface(ListSurface(rows: list, selection: "a", checkedIDs: nil, axis: .vertical,
                                                                   lineLimit: 1, rowSpacing: 0),

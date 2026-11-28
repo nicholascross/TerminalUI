@@ -1,33 +1,30 @@
-import TerminalUICore
-
 @MainActor
-package final class UpdateDriver {
-    package typealias Scheduler = @MainActor (@escaping @MainActor () -> Void) -> Void
-    package var schedule: Scheduler
-    package var wake: () -> Void = {}
-    package var dirty: Set<String> = []
-    package var evaluating: MountedComponent?
-    package weak var applicationServices: (any ApplicationServices)?
-    package var pending = false
-    package var transactionDepth = 0
-    package var metrics = ComponentMetrics()
-    package var diagnostic: @MainActor (String) -> Void
+final class UpdateDriver {
+    private let schedule: ComponentRuntime.Scheduler
+    var wake: () -> Void = {}
+    var dirty: Set<String> = []
+    var evaluating: MountedComponent?
+    weak var applicationServices: (any ApplicationServices)?
+    private var pending = false
+    private(set) var transactionDepth = 0
+    var metrics = ComponentMetrics()
+    let diagnostic: @MainActor (String) -> Void
     private var deferredRequest = false
     private var ticket: UInt64 = 0
 
-    package init(schedule: @escaping Scheduler, diagnostic: @escaping @MainActor (String) -> Void) {
+    init(schedule: @escaping ComponentRuntime.Scheduler, diagnostic: @escaping @MainActor (String) -> Void) {
         self.schedule = schedule
         self.diagnostic = diagnostic
     }
 
-    package func changed(_ subscribers: Set<String>) {
+    func changed(_ subscribers: Set<String>) {
         metrics.stateWrites += 1
         dirty.formUnion(subscribers)
         guard !subscribers.isEmpty else { return }
         requestFlush()
     }
 
-    package func requestFlush() {
+    func requestFlush() {
         if transactionDepth > 0 {
             deferredRequest = true
             return
@@ -43,12 +40,12 @@ package final class UpdateDriver {
         }
     }
 
-    package func consume() {
+    func consume() {
         pending = false
         ticket &+= 1
     }
 
-    package func transaction<Result>(_ work: () throws -> Result) rethrows -> Result {
+    func transaction<Result>(_ work: () throws -> Result) rethrows -> Result {
         transactionDepth += 1
         defer {
             transactionDepth -= 1
@@ -63,11 +60,11 @@ package final class UpdateDriver {
 
 /// Counts distinct kinds of component work; terminal painting/output are measured separately.
 public struct ComponentMetrics: Equatable, Sendable {
-    public package(set) var mounts = 0
-    public package(set) var unmounts = 0
-    public package(set) var stateWrites = 0
-    public package(set) var scheduledFlushes = 0
-    public package(set) var bodyEvaluations = 0
-    public package(set) var componentReconciliations = 0
+    public internal(set) var mounts = 0
+    public internal(set) var unmounts = 0
+    public internal(set) var stateWrites = 0
+    public internal(set) var scheduledFlushes = 0
+    public internal(set) var bodyEvaluations = 0
+    public internal(set) var componentReconciliations = 0
     public init() {}
 }

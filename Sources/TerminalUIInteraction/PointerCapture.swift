@@ -8,7 +8,7 @@ struct PointerCapture {
     let tracksWheel: Bool
     let isValid: (InputGeometry) -> Bool
     let mouse: (MouseEvent, InputGeometry) -> InteractionOutcome
-    var finish: () -> Void = {}
+    var retainedPath: Set<ObjectIdentifier>?
     var cancel: () -> InteractionOutcome = { .unchanged }
     var wantsTick: (InputGeometry) -> Bool = { _ in false }
     var tick: (InputGeometry) -> InteractionOutcome = { _ in .unchanged }

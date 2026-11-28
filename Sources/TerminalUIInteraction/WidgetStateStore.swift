@@ -2,15 +2,15 @@ import TerminalUICore
 import TerminalUILayoutEngine
 
 /// Transient state is keyed by control kind and ID; application values stay in Element.
-package struct WidgetState {
-    package var surface = SurfaceState()
-    package var viewport: ViewportState {
+struct WidgetState {
+    var surface = SurfaceState()
+    var viewport: ViewportState {
         get { surface.viewport }
         set { surface.viewport = newValue }
     }
-    package var preferredLayoutSize: Int?
+    var preferredLayoutSize: Int?
 
-    package var isEmpty: Bool {
+    var isEmpty: Bool {
         surface.isEmpty && preferredLayoutSize == nil
     }
 }
@@ -18,7 +18,7 @@ package struct WidgetState {
 /// Owns reset and bounded retention for every kind of transient control state.
 package final class WidgetStateStore {
     package let resources: SurfaceResources
-    package private(set) var manuallyScrolled: Set<WidgetStateKey> = []
+    private var manuallyScrolled: Set<WidgetStateKey> = []
     private var entries: [WidgetStateKey: WidgetState] = [:]
     private var inactiveOrder: [WidgetStateKey] = []
     private let inactiveLimit: Int
@@ -28,10 +28,39 @@ package final class WidgetStateStore {
         self.inactiveLimit = max(0, inactiveLimit)
     }
 
-    package subscript(id: WidgetStateKey) -> WidgetState {
+    subscript(id: WidgetStateKey) -> WidgetState {
         get { entries[id] ?? WidgetState() }
         set { entries[id] = newValue.isEmpty ? nil : newValue }
     }
+
+    package func surfaceState(for key: WidgetStateKey) -> SurfaceState { self[key].surface }
+
+    package func place(
+        _ surface: SurfaceElement, in context: SurfacePlacementContext, memo: inout SurfaceLayoutMemo,
+    ) -> any ResolvedSurface {
+        let key = surface.stateKey
+        var state = key.map(surfaceState(for:)) ?? SurfaceState()
+        let placement = surface.content.place(in: context, state: &state, memo: &memo)
+        if let key {
+            if let viewport = placement.viewport { state.viewport.accept(viewport) }
+            self[key].surface = state
+        }
+        return placement
+    }
+
+    package func preferredLayoutSize(for key: WidgetStateKey) -> Int? { self[key].preferredLayoutSize }
+
+    package func rememberLayoutSize(_ size: Int, for key: WidgetStateKey) {
+        self[key].preferredLayoutSize = size
+    }
+
+    package func viewport(for key: WidgetStateKey) -> ViewportState { self[key].viewport }
+
+    package func acceptViewport(_ viewport: ResolvedViewport, for key: WidgetStateKey) {
+        self[key].viewport.accept(viewport)
+    }
+
+    package func revealsContent(in key: WidgetStateKey) -> Bool { !manuallyScrolled.contains(key) }
 
     func respond(
         to event: TerminalEvent, on element: Element, hit: SurfaceHit? = nil, focused: Bool, theme: Theme,
@@ -51,8 +80,9 @@ package final class WidgetStateStore {
         manuallyScrolled.removeAll()
     }
 
-    package func markManuallyScrolled(_ ids: Set<WidgetStateKey>) {
-        manuallyScrolled.formUnion(ids)
+    func requestScroll(to offset: Int, in key: WidgetStateKey, suppressingRevealIn path: Set<WidgetStateKey> = []) {
+        self[key].viewport.requestedOffset = offset
+        manuallyScrolled.formUnion(path)
     }
 
     package func reset(id: String) {

@@ -1,12 +1,12 @@
 import Foundation
 
-/// The editor owns its application value, caret motion and visual-row coordinate strategy.
-struct EditorSurface: ElementSurface {
+/// The editor owns caret motion, selection and visual-row coordinates for a controlled value.
+struct EditorSurface: RetainedSurface {
     let value: String
     let placeholder: String
     let multiline: Bool
 
-    private struct State {
+    struct State {
         var caret: Int?
         var selection: Int?
         var preferredColumn: Int?
@@ -23,44 +23,38 @@ struct EditorSurface: ElementSurface {
 
     func layoutPreference(vertical: Bool) -> LayoutPreference { vertical ? .content : .flexible() }
 
-    func measure(_ context: SurfaceMeasureContext, memo: inout SurfaceLayoutMemo) -> WidgetSize {
+    func makeState() -> State { State() }
+
+    func measure(_ context: SurfaceMeasurement, state: State) -> WidgetSize {
         let text = value.isEmpty ? placeholder : value
         return WidgetSize(
             width: min(context.width, max(1, CellWidth.length(of: text))),
-            height: multiline ? max(1, context.resources.textLayouts.layout(text, width: context.width).lines.count) : 1,
+            height: multiline ? max(1, context.resources.wrappedRowCount(text, width: context.width)) : 1,
         )
     }
 
-    func place(in context: SurfacePlacementContext, state: inout SurfaceState, memo: inout SurfaceLayoutMemo) -> any ResolvedSurface {
-        var editor = state[State.self] ?? State()
-        if editor.width != context.size.width { editor.preferredColumn = nil }
-        editor.width = context.size.width
-        state[State.self] = editor
+    func place(in context: SurfaceAllocation, state: inout State) -> EditorPlacement {
+        if state.width != context.size.width { state.preferredColumn = nil }
+        state.width = context.size.width
         let text = coordinates(in: context.resources).layout(value, width: context.size.width, multiline: multiline)
-        return EditorPlacement(text: text, caret: editor.caret, anchor: editor.selection, placeholder: placeholder,
-                               size: context.size, multiline: multiline, showsCaret: context.revealsContent, viewport: state.viewport)
+        return EditorPlacement(text: text, caret: state.caret, anchor: state.selection, placeholder: placeholder,
+                               size: context.size, multiline: multiline, showsCaret: context.revealsContent,
+                               viewportOffset: context.viewportOffset)
     }
 
-    func respond(
-        to event: TerminalEvent, hit: SurfaceHit?, context: SurfaceEventContext, state: inout SurfaceState,
-    ) -> UIEventResult? {
+    func respond(to event: TerminalEvent, context: SurfaceInput<EditorInputGeometry>, state: inout State) -> UIEventResult? {
         switch event {
         case let .key(key):
-            if key == .enter, let submit = context.submitID { return .rebuild(action: .activated(submit)) }
-            var editor = state[State.self] ?? State()
-            let result = edit(key, id: context.id, state: &editor, resources: context.resources)
-            state[State.self] = editor
-            return result
+            if key == .enter, let submit = context.submitAction { return .rebuild(action: submit) }
+            return edit(key, id: context.id, state: &state, resources: context.resources)
         case let .mouse(mouse) where mouse.kind == .press:
-            guard let geometry = context.geometry as? EditorInputGeometry else { return .rebuild(action: nil) }
+            guard let geometry = context.geometry else { return .rebuild(action: nil) }
             let text = coordinates(in: context.resources).layout(value, width: geometry.width, multiline: multiline)
             let row = min(mouse.row + geometry.verticalOffset, text.lastRow)
             let column = mouse.column + geometry.horizontalOffset
-            var editor = state[State.self] ?? State()
-            editor.caret = text.nearestCaret(column: column, row: row) ?? text.characters.count
-            editor.selection = nil
-            editor.preferredColumn = nil
-            state[State.self] = editor
+            state.caret = text.nearestCaret(column: column, row: row) ?? text.characters.count
+            state.selection = nil
+            state.preferredColumn = nil
             return .rebuild(action: nil)
         default: return nil
         }
@@ -190,24 +184,24 @@ private extension Character {
     }
 }
 
-private struct EditorInputGeometry: SurfaceInputGeometry {
+struct EditorInputGeometry {
     let width: Int
     let horizontalOffset: Int
     let verticalOffset: Int
 }
 
 /// Resolves caret, selection and scroll against an allocated editor viewport.
-private struct EditorPlacement: ResolvedSurface {
+struct EditorPlacement: RetainedSurfacePlacement {
     let text: EditorTextLayout
     let caret: Int
     let selection: Range<Int>
     let placeholder: String
     let offsets: EditorInputGeometry
     let viewport: ResolvedViewport?
-    var input: (any SurfaceInputGeometry)? { offsets }
+    var input: EditorInputGeometry? { offsets }
 
     init(text: EditorTextLayout, caret savedCaret: Int?, anchor savedAnchor: Int?, placeholder: String, size: WidgetSize,
-         multiline: Bool, showsCaret: Bool, viewport state: ViewportState) {
+         multiline: Bool, showsCaret: Bool, viewportOffset: Int) {
         self.text = text
         self.placeholder = placeholder
         let count = text.characters.count
@@ -219,7 +213,7 @@ private struct EditorPlacement: ResolvedSurface {
         let horizontalOffset = multiline ? 0 : max(0, point.column - size.width + 1)
         if multiline {
             let limit = max(0, text.lastRow - size.height + 1)
-            var offset = min(max(0, state.offset), limit)
+            var offset = min(max(0, viewportOffset), limit)
             if showsCaret {
                 offset = max(point.row - size.height + 1, min(offset, point.row))
             }
@@ -230,44 +224,33 @@ private struct EditorPlacement: ResolvedSurface {
         offsets = EditorInputGeometry(width: size.width, horizontalOffset: horizontalOffset, verticalOffset: viewport?.offset ?? 0)
     }
 
-    func draw(in canvas: inout Canvas, context: ElementPaintContext) {
-        let element = context.element
-        let focused = context.focusedID == element.controlID
-        let originX = context.originX
-        let originY = context.originY
-        let contentWidth = context.contentWidth
-        let contentHeight = context.contentHeight
-        func resolved(_ role: TextRole, state: TextRole? = nil) -> TextStyle {
-            context.resolved(role, state: state)
-        }
-        func write(_ text: String, _ row: Int, _ col: Int = 0, style: TextStyle? = nil) {
-            context.write(text, row: row, column: col, style: style, canvas: &canvas)
-        }
-        let fieldRole: TextRole = if case .normal = element.textRole { .field } else { element.textRole }
+    func draw(in drawing: inout SurfaceDrawing) {
+        let focused = drawing.focused
+        let size = drawing.size
+        let fieldRole: TextRole = drawing.role == .normal ? .field : drawing.role
         let chars = text.characters
         let coordinates = text.positions
         let caretCoordinate = coordinates[caret]
         let horizontalOffset = offsets.horizontalOffset, verticalOffset = offsets.verticalOffset
-        if chars.isEmpty, !placeholder.isEmpty { write(placeholder, 0, style: resolved(.muted)) }
+        if chars.isEmpty, !placeholder.isEmpty { drawing.write(placeholder, row: 0, style: drawing.resolved(.muted)) }
         for (index, char) in chars.enumerated() where char != "\n" {
             let (cellX, cellY) = coordinates[index]
             let localX = cellX - horizontalOffset, localY = cellY - verticalOffset
-            guard localY >= 0, localY < contentHeight, localX < contentWidth else { continue }
-            var style = resolved(fieldRole, state: selection.contains(index) ? .selection : nil)
+            guard localY >= 0, localY < size.height, localX < size.width else { continue }
+            var style = drawing.resolved(fieldRole, state: selection.contains(index) ? .selection : nil)
             if focused, index == caret { style.reversed.toggle() }
             if localX == -1, CellWidth.width(of: char) == 2 {
-                write("�", localY, style: style)
+                drawing.write("�", row: localY, style: style)
                 continue
             }
             guard localX >= 0 else { continue }
-            canvas.write(String(char), x: originX + localX, y: originY + localY,
-                         style: style, clipWidth: contentWidth - localX)
+            drawing.write(String(char), row: localY, column: localX, style: style)
         }
         if focused, caret == chars.count || chars[caret] == "\n" {
             let localX = caretCoordinate.0 - horizontalOffset, localY = caretCoordinate.1 - verticalOffset
-            if localX >= 0, localX < contentWidth, localY >= 0, localY < contentHeight {
+            if localX >= 0, localX < size.width, localY >= 0, localY < size.height {
                 let cursor = chars.isEmpty && !placeholder.isEmpty ? String(placeholder.prefix(1)) : " "
-                canvas.write(cursor, x: originX + localX, y: originY + localY, style: resolved(.cursor), clipWidth: contentWidth - localX)
+                drawing.write(cursor, row: localY, column: localX, style: drawing.resolved(.cursor))
             }
         }
     }

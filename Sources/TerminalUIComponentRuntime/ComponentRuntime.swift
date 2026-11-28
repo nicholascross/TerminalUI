@@ -1,14 +1,14 @@
 import Foundation
 import TerminalUICore
 
-package struct LocalIdentity: Hashable {
-    package let path: [CompositionAddress]
-    package let type: ObjectIdentifier
+struct LocalIdentity: Hashable {
+    let path: [CompositionAddress]
+    let type: ObjectIdentifier
 }
 
-package struct ObservedFocusValue: Equatable {
-    package let type: ObjectIdentifier
-    package let value: AnyHashable?
+fileprivate struct ObservedFocusValue: Equatable {
+    let type: ObjectIdentifier
+    let value: AnyHashable?
 }
 
 private struct FocusSelection: Equatable {
@@ -17,42 +17,42 @@ private struct FocusSelection: Equatable {
 }
 
 @MainActor
-package final class MountedComponent {
-    package let identity: String
-    package weak var parent: MountedComponent?
-    package var descriptor: (any ComponentDescriptor)?
-    package var envelope: Element = .spacer()
-    package var state: [String: any AnyStateSlot] = [:]
+final class MountedComponent {
+    let identity: String
+    weak var parent: MountedComponent?
+    var descriptor: (any ComponentDescriptor)?
+    var envelope: Element = .spacer()
+    var state: [String: any AnyStateSlot] = [:]
     var tasks: [String: Task<Void, Never>] = [:]
-    package var dependencies: [ObjectIdentifier: any AnyStateSlot] = [:]
-    package var children: [LocalIdentity: MountedComponent] = [:]
-    package var orderedChildren: [MountedComponent] = []
-    package var content: Element = .spacer()
-    package var output: Element = .spacer()
-    package var revision: UInt64 = 0
-    package var bodyRevision: UInt64 = 0
-    package var registrations: [BehaviorAddress: ElementBehavior] = [:]
-    package var actionHandlers: [@MainActor (UIAction) -> Bool] = []
-    package var localIDs: [String: String] = [:]
-    package var actionIDs: [String: String] = [:]
-    package var focusTargets: [(value: ViewID, id: String)] = []
-    package var focusValueObservers: [FocusValueObserver] = []
-    package var observedFocusValues: [Int: ObservedFocusValue] = [:]
+    var dependencies: [ObjectIdentifier: any AnyStateSlot] = [:]
+    var children: [LocalIdentity: MountedComponent] = [:]
+    var orderedChildren: [MountedComponent] = []
+    var content: Element = .spacer()
+    var output: Element = .spacer()
+    var revision: UInt64 = 0
+    var bodyRevision: UInt64 = 0
+    var registrations: [BehaviorAddress: ElementBehavior] = [:]
+    var actionHandlers: [@MainActor (UIAction) -> Bool] = []
+    var localIDs: [String: String] = [:]
+    var actionIDs: [String: String] = [:]
+    var focusTargets: [(value: ViewID, id: String)] = []
+    var focusValueObservers: [FocusValueObserver] = []
+    fileprivate var observedFocusValues: [Int: ObservedFocusValue] = [:]
 
-    package init(identity: String, parent: MountedComponent?, descriptor: (any ComponentDescriptor)? = nil) {
+    init(identity: String, parent: MountedComponent?, descriptor: (any ComponentDescriptor)? = nil) {
         self.identity = identity
         self.parent = parent
         self.descriptor = descriptor
     }
 
-    package func unsubscribe() {
+    func unsubscribe() {
         for slot in dependencies.values {
             slot.subscribers.remove(identity)
         }
         dependencies.removeAll()
     }
 
-    package func unmount(driver: UpdateDriver) {
+    func unmount(driver: UpdateDriver) {
         if descriptor != nil { driver.metrics.unmounts += 1 }
         driver.dirty.remove(identity)
         unsubscribe()
@@ -79,18 +79,21 @@ package final class MountedComponent {
     }
 }
 
-package struct BehaviorAddress: Hashable {
-    package let event: ElementBehaviorEvent
-    package let id: String
+struct BehaviorAddress: Hashable {
+    let event: ElementBehaviorEvent
+    let id: String
 }
 
 /// A terminal-independent mounted tree, dependency tracker and synchronous consistency barrier.
 @MainActor
 package final class ComponentRuntime {
+    package typealias Scheduler = @MainActor (@escaping @MainActor () -> Void) -> Void
+
     private let root = MountedComponent(identity: UUID().uuidString, parent: nil)
     private let makeRoot: () -> Element
-    package let driver: UpdateDriver
+    private let driver: UpdateDriver
     private var initialized = false
+    private var invalidated = false
     private var currentFocus: ScopedFocusTarget?
     private var focusSelection: StateSlot<FocusSelection>?
     private var shortcutHintsSlot: StateSlot<String>?
@@ -99,7 +102,7 @@ package final class ComponentRuntime {
     private var generation: UInt64 = 0
     package private(set) var revision: UInt64 = 0
     package var hasPendingUpdates: Bool {
-        !initialized || !driver.dirty.isEmpty
+        !initialized || invalidated || !driver.dirty.isEmpty
     }
 
     package var metrics: ComponentMetrics {
@@ -108,15 +111,26 @@ package final class ComponentRuntime {
 
     package init(
         makeRoot: @escaping () -> Element,
-        schedule: @escaping UpdateDriver.Scheduler,
+        schedule: @escaping Scheduler,
         diagnostic: @escaping @MainActor (String) -> Void,
     ) {
         self.makeRoot = makeRoot
         driver = UpdateDriver(schedule: schedule, diagnostic: diagnostic)
     }
 
-    package func connect(_ services: PresentationServices) {
-        driver.wake = services.requestUpdate
+    package func connect(application: any ApplicationServices, requestUpdate: @escaping () -> Void) {
+        driver.applicationServices = application
+        driver.wake = requestUpdate
+    }
+
+    package func invalidate() {
+        invalidated = true
+        driver.requestFlush()
+    }
+
+    /// Writes take effect immediately. Resolution and output wait until the outermost transaction exits.
+    package func transaction<Result>(_ work: () throws -> Result) rethrows -> Result {
+        try driver.transaction(work)
     }
 
     package var terminalSize: TerminalSize {
@@ -131,11 +145,14 @@ package final class ComponentRuntime {
     }
 
     package func resolve(invalidateRoot: Bool = false) -> Element {
-        // Transactions defer resolution as well as scheduled output.
-        if driver.transactionDepth > 0, initialized { return root.output }
+        // A transaction permits the first mount and defers any pending invalidation.
+        let canRebuild = driver.transactionDepth == 0
+        if !canRebuild, initialized { return root.output }
+        let rebuildRoot = canRebuild && (invalidateRoot || invalidated)
+        if canRebuild { invalidated = false }
         driver.consume()
         let previousRevision = revision
-        if invalidateRoot || !initialized {
+        if rebuildRoot || !initialized {
             evaluate(root)
             initialized = true
             revision &+= 1
@@ -380,6 +397,8 @@ package final class ComponentRuntime {
     }
 
     package func focusedValue(of type: ObjectIdentifier, in scope: ViewScope?) -> AnyHashable? {
+        // A read during evaluation subscribes to focus without reentering resolution.
+        if driver.evaluating == nil { _ = resolve() }
         let selection = focusSelection ?? StateSlot(currentFocusSelection(), driver: driver, equals: ==)
         focusSelection = selection
         let focused = selection.read()

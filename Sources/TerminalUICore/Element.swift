@@ -147,13 +147,13 @@ public struct Element {
         return .text("\(Int((fraction * 100).rounded()))%")
     }
     public static func textField(id: String, value: String, placeholder: String = "") -> Self {
-        .surface(EditorSurface(value: value, placeholder: placeholder, multiline: false),
-                 id: id, focusable: true, retainsState: true, stateVariant: false)
+        .retainedSurface(EditorSurface(value: value, placeholder: placeholder, multiline: false),
+                         id: id, focusable: true, stateVariant: false)
     }
 
     public static func textEditor(id: String, value: String, placeholder: String = "") -> Self {
-        .surface(EditorSurface(value: value, placeholder: placeholder, multiline: true),
-                 id: id, focusable: true, scrollable: true, stateVariant: true)
+        .retainedSurface(EditorSurface(value: value, placeholder: placeholder, multiline: true),
+                         id: id, focusable: true, scrollable: true, stateVariant: true)
     }
 
     /// Makes Enter activate the supplied action in this editor. Shift+Enter inserts a newline when reported by the terminal.

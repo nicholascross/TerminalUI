@@ -1,5 +1,5 @@
 /// A bounded working set shared by drawing, pointer placement and keyboard navigation.
-package final class EditorCoordinates {
+final class EditorCoordinates {
     private struct CachedLayout {
         let value: String
         let width: Int
@@ -11,9 +11,9 @@ package final class EditorCoordinates {
     private static let cacheByteLimit = 1024 * 1024
     private var cached: CachedLayout?
 
-    package init() {}
+    init() {}
 
-    package func layout(_ value: String, width: Int, multiline: Bool) -> EditorTextLayout {
+    func layout(_ value: String, width: Int, multiline: Bool) -> EditorTextLayout {
         if let cached, cached.width == width, cached.multiline == multiline, cached.value.utf8.elementsEqual(value.utf8) {
             return cached.layout
         }
@@ -26,7 +26,7 @@ package final class EditorCoordinates {
         return layout
     }
 
-    package func layoutForNavigation(_ value: String, width: Int) -> EditorTextLayout {
+    func layoutForNavigation(_ value: String, width: Int) -> EditorTextLayout {
         let displayed = layout(value, width: width, multiline: true)
         if displayed.includesAllText { return displayed }
         // The visual limit bounds painting. Keyboard editing still reaches application-owned text beyond it.
@@ -34,9 +34,9 @@ package final class EditorCoordinates {
     }
 }
 
-package struct EditorTextLayout {
-    package let characters: [Character]
-    package let positions: [(column: Int, row: Int)]
+struct EditorTextLayout {
+    let characters: [Character]
+    let positions: [(column: Int, row: Int)]
     let includesAllText: Bool
 
     init(characters: [Character], width: Int, multiline: Bool, includesAllText: Bool) {
@@ -45,9 +45,9 @@ package struct EditorTextLayout {
         positions = Self.positions(characters, width: width, multiline: multiline)
     }
 
-    package var lastRow: Int { positions[characters.count].row }
+    var lastRow: Int { positions[characters.count].row }
 
-    package func nearestCaret(column: Int, row: Int) -> Int? {
+    func nearestCaret(column: Int, row: Int) -> Int? {
         // Coordinates are ordered by row and then column. Find the first position at or past the target.
         var lower = 0
         var upper = positions.count

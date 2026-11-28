@@ -1,5 +1,5 @@
 import TerminalUIEngine
-import TerminalUILayoutEngine
+@testable import TerminalUILayoutEngine
 import Testing
 
 struct RetainedLayoutTests {

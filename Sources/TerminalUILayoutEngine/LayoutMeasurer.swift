@@ -1,5 +1,6 @@
 import TerminalUICore
 
+/// Resolves intrinsic measurements and untranslated child assignments for the retained tree.
 package struct LayoutMeasurer {
     private let resources: SurfaceResources
     let preferredLayoutSize: (WidgetStateKey) -> Int?
