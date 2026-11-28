@@ -1,15 +1,14 @@
 import TerminalUICore
-import TerminalUIInteraction
 import TerminalUILayoutEngine
 
 /// Paints a single frame using the resolved child placements and drawing scopes.
 struct FramePainter {
-    let tree: ElementTree
     let placement: FramePlacement
     let pointerMotionEnabled: Bool
     let backdropFaintEnabled: Bool
     let statistics: RenderingStatistics
     let environment: RenderEnvironment
+    let containsFocus: (LayoutNode) -> Bool
 
     func paint(_ root: LayoutNode, canvas: inout Canvas, repaintPath: ArraySlice<LayoutNode>?, restoringAllocation: Bool = false) {
         let bounds = MouseRect(column: 0, row: 0, width: canvas.width, height: canvas.height)
@@ -28,27 +27,34 @@ struct FramePainter {
         let inherited = scope.inherited
         let element = node.element
         node.clearGeometry()
-        guard element.isVisible, width > 0, height > 0 else { return }
+        guard element.isVisible, width > 0, height > 0 else {
+            node.retireChildGeometry()
+            return
+        }
         statistics.metrics.paints += 1
         let descendantStyle = inherited.merging(element.styleOverride)
         let paintsBackground = element.styleOverride.background != nil
         let blankStyle = paintsBackground ? descendantStyle.applying(to: theme.normal) : scope.blankStyle
         let restoresDamage = scope.repaintPath?.count == 1
-            && (scope.restoringAllocation || node.customPlacements != nil || element.container == nil)
+            && (scope.restoringAllocation || node.checksPlacementOverlap || element.container == nil)
         if !scope.descendsToRepaintTarget, paintsBackground || restoresDamage {
             canvas.fill(x: rect.column, y: rect.row, width: width, height: height,
                         style: blankStyle)
         }
         let content = rect.inset(by: element.insets)
         node.beginPlacement(contentSize: content.size)
-        guard content.width > 0, content.height > 0 else { return }
+        guard content.width > 0, content.height > 0 else {
+            node.retireChildGeometry()
+            return
+        }
         let active = scope.enabled && element.isEnabled
         let bounds = scope.terminalBounds(of: content)
         let clip = scope.clip.intersecting(bounds)
         node.publishGeometry(bounds: bounds, clip: clip, enabled: active)
         let intersectsViewport = content.row < canvas.visibleRows.upperBound && content.row + content.height > canvas.visibleRows.lowerBound
-        guard intersectsViewport || environment.capturedPath?.contains(ObjectIdentifier(node)) == true
+        guard intersectsViewport || environment.capturedPath.contains(where: { $0 === node })
                 || placement.containsTarget(node) else {
+            node.retireChildGeometry()
             return
         }
         let context = ElementPaintContext(element: element, theme: theme, inherited: inherited, active: active,
@@ -74,8 +80,7 @@ struct FramePainter {
         targeted: Bool, canvas: inout Canvas,
     ) {
         let decoration = container.decoration
-        let containsFocus = decoration != nil && tree.containsFocus(
-            node.navigationProjection(of: node.element) ?? node.element, id: environment.focusedID)
+        let containsFocus = decoration != nil && containsFocus(node)
         if let background = decoration?.background, children.repaintPath == nil {
             SurfaceDrawing.draw(in: &canvas, context: context, containsFocus: containsFocus, background)
         }
@@ -96,18 +101,48 @@ struct FramePainter {
         targeted: Bool, canvas: inout Canvas,
     ) {
         let placed = placement.content(of: node, size: context.content.size)
-        let repaintTarget = children.repaintPath?.first
-        for child in placed.unplaced where repaintTarget == nil || child === repaintTarget { child.clearGeometry() }
+        let origin = children.terminalBounds(of: context.content)
         switch layout {
         case .overlay:
             paintOverlay(placed, context: context, children: children, targeted: targeted, canvas: &canvas)
+            node.publishChildGeometry(placed, origin: origin, visiting: placed.children.map(\.node), target: nil)
         default:
-            for child in placed.children { paint(child, context: context, scope: children, canvas: &canvas) }
+            let target = children.repaintPath?.first
+            let canvasBounds = MouseRect(column: 0, row: canvas.visibleRows.lowerBound,
+                                         width: canvas.width, height: canvas.visibleRows.count)
+            let visible = children.clip.intersecting(children.terminalBounds(of: canvasBounds))
+                .translated(column: -origin.column, row: -origin.row)
+            let ordinals = childOrdinals(in: placed, of: node, visible: visible, target: target)
+            var visited: [LayoutNode] = []
+            for index in ordinals {
+                let child = placed.children[index]
+                paint(child, context: context, scope: children, canvas: &canvas)
+                visited.append(child.node)
+            }
+            node.publishChildGeometry(placed, origin: origin, visiting: visited, target: target)
             if pointerMotionEnabled, context.active, let resize = placed.resize {
                 paintResizeHandles(node, children: placed.resizeChildren, allocation: resize,
                                    context: context, scope: children, canvas: &canvas)
             }
         }
+    }
+
+    private func childOrdinals(
+        in placed: ContentPlacement, of node: LayoutNode, visible: MouseRect, target: LayoutNode?,
+    ) -> [Int] {
+        if let target {
+            return placed.ordinal(of: target).map { [$0] } ?? []
+        }
+        var ordinals = placed.intersecting(visible, checks: &statistics.metrics.paintPlacementChecks)
+        var required = placement.targetChildren(of: node)
+        if let index = environment.capturedPath.firstIndex(where: { $0 === node }), index + 1 < environment.capturedPath.count {
+            required.append(environment.capturedPath[index + 1])
+        }
+        for child in required {
+            if let index = placed.ordinal(of: child), !ordinals.contains(index) { ordinals.append(index) }
+        }
+        if !required.isEmpty { ordinals.sort() }
+        return ordinals
     }
 
     private func paint(_ child: ChildPlacement, context: ElementPaintContext, scope: PaintScope, canvas: inout Canvas) {

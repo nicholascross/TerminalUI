@@ -6,20 +6,25 @@ import TerminalUILayoutEngine
 final class FramePointerScene: PointerScene {
     let root: LayoutNode
     let navigation: Element
+    let modalID: String?
     private let cells: [Int: [Int: SelectableCell]]
+    private let statistics: RenderingStatistics
     private unowned let renderer: FrameRenderer
 
-    init(root: LayoutNode, navigation: Element, cells: [Int: [Int: SelectableCell]] = [:], renderer: FrameRenderer) {
+    init(root: LayoutNode, navigation: Element, modalID: String?, cells: [Int: [Int: SelectableCell]] = [:],
+         statistics: RenderingStatistics, renderer: FrameRenderer) {
         self.root = root
         self.navigation = navigation
+        self.modalID = modalID
         self.cells = cells
+        self.statistics = statistics
         self.renderer = renderer
     }
 
     func press(at mouse: MouseEvent, focusedID: String?, theme: Theme, allowsResize: Bool) -> PointerPress {
         guard renderer.geometry === self else { return .ignored }
         let path = hitPath(at: mouse)
-        let modal = renderer.tree.modal(navigation)?.modalID
+        let modal = modalID
         guard admitsInput(path, modal: modal) else { return .ignored }
         if !mouse.shift, !mouse.alt, !mouse.control {
             if allowsResize, let resize = resize(at: mouse, along: path, focusedID: focusedID, theme: theme) {
@@ -55,7 +60,7 @@ final class FramePointerScene: PointerScene {
     func release(at mouse: MouseEvent, focusedID: String?, theme: Theme) -> PointerRecipient? {
         guard renderer.geometry === self else { return nil }
         let path = hitPath(at: mouse)
-        let modal = renderer.tree.modal(navigation)?.modalID
+        let modal = modalID
         guard admitsInput(path, modal: modal), let owner = path.last(where: { isControl($0.element) }) else { return nil }
         return recipient(for: owner, mouse: mouse, focusedID: focusedID, theme: theme, modal: modal)
     }
@@ -64,7 +69,7 @@ final class FramePointerScene: PointerScene {
                scroll: (PointerScroll) -> InteractionOutcome) -> InteractionOutcome {
         guard renderer.geometry === self else { return .unchanged }
         let path = hitPath(at: mouse)
-        let modal = renderer.tree.modal(navigation)?.modalID
+        let modal = modalID
         guard admitsInput(path, modal: modal) else { return .unchanged }
         let rows = mouse.kind == .scrollUp ? -3 : 3
         for node in path.reversed() where node.mouse?.enabled == true {
@@ -80,13 +85,15 @@ final class FramePointerScene: PointerScene {
         func visit(_ node: LayoutNode) -> Bool {
             guard let geometry = node.mouse, geometry.clip.contains(mouse) else { return false }
             path.append(node)
-            if let placements = node.customPlacements, !node.element.onlyTopmostChildReceivesInput {
-                for child in placements.reversed() {
-                    if visit(child.node) { break }
-                }
-            } else {
-                for child in inputChildren(of: node).reversed() {
-                    if visit(child) { break }
+            if node.element.onlyTopmostChildReceivesInput {
+                if let child = node.children.last { _ = visit(child) }
+            } else if let published = node.publishedChildren {
+                let point = MouseRect(column: mouse.column - published.origin.column, row: mouse.row - published.origin.row,
+                                      width: 1, height: 1)
+                let placement = published.placement
+                let hits = placement.intersecting(point, checks: &statistics.metrics.hitPlacementChecks)
+                for index in hits.reversed() {
+                    if visit(placement.children[index].node) { break }
                 }
             }
             return true
@@ -124,7 +131,7 @@ final class FramePointerScene: PointerScene {
                 { [weak renderer] in
                     guard let renderer, let scene = renderer.geometry, path.first === scene.root,
                           node.mouse?.enabled == true, node.isPointerOccurrence(occurrence),
-                          renderer.tree.modal(scene.navigation)?.modalID == modal else { return false }
+                          scene.modalID == modal else { return false }
                     return zip(path, path.dropFirst()).allSatisfy { parent, child in
                         parent.mouse?.enabled == true && parent.admits(child)
                             && inputChildren(of: parent).contains { $0 === child }
@@ -210,11 +217,10 @@ extension FrameRenderer {
 
 final class FrameSurfaceCapture: PointerSurfaceOwner {
     private let owner: LayoutNode
-    private let path: [LayoutNode]
+    let path: [LayoutNode]
     private let occurrence: AnyObject
     private let viewports: [LayoutNode]
     private weak var renderer: FrameRenderer?
-    let retainedPath: Set<ObjectIdentifier>
 
     init(owner: LayoutNode, path: [LayoutNode], renderer: FrameRenderer) {
         self.owner = owner
@@ -222,7 +228,6 @@ final class FrameSurfaceCapture: PointerSurfaceOwner {
         occurrence = owner.pointerOccurrence()
         viewports = path.dropLast().filter { $0.element.viewport != nil }
         self.renderer = renderer
-        retainedPath = Set(path.map(ObjectIdentifier.init))
     }
 
     var damage: PointerDamage { renderer?.damage(at: owner) ?? PointerDamage { _ in } }
@@ -237,7 +242,7 @@ final class FrameSurfaceCapture: PointerSurfaceOwner {
     func placement(scroll: @escaping (Int) -> Bool) -> CapturedPointerPlacement? {
         guard let renderer, let scene = renderer.geometry, path.first === scene.root,
               let mouse = owner.mouse, mouse.enabled, owner.isPointerOccurrence(occurrence),
-              admitsInput(path, modal: renderer.tree.modal(scene.navigation)?.modalID),
+              admitsInput(path, modal: scene.modalID),
               zip(path, path.dropFirst()).allSatisfy({ parent, child in
                   parent.mouse != nil && parent.admits(child) && inputChildren(of: parent).contains { $0 === child }
               }) else { return nil }
@@ -257,17 +262,20 @@ final class FrameSurfaceCapture: PointerSurfaceOwner {
     }
 }
 
-private final class FrameSelection: PointerSelectionSource {
+final class FrameSelection: PointerSelectionSource {
     private var owner: LayoutNode
     private var declaration: Element
     private var viewports: [LayoutNode]
+    private(set) var placementPath: [LayoutNode]
     private weak var renderer: FrameRenderer?
 
     init(owner: LayoutNode, path: [LayoutNode], renderer: FrameRenderer) {
         self.owner = owner
         declaration = owner.element
         viewports = path.filter { $0.element.viewport != nil }
+        placementPath = path
         self.renderer = renderer
+        renderer.selectionSource = self
     }
 
     func reconcile() -> Bool {
@@ -287,6 +295,7 @@ private final class FrameSelection: PointerSelectionSource {
         owner = node
         declaration = node.element
         viewports = target.filter { $0.element.viewport != nil }
+        placementPath = target
         return true
     }
 
@@ -367,7 +376,7 @@ private final class FrameResize: PointerResize {
         let position = MouseEvent(.press, column: handle.bounds.column, row: handle.bounds.row)
         let path = scene.hitPath(at: position)
         return path.contains { $0 === layout } && path.contains { $0 === target }
-            && admitsInput(path, modal: renderer.tree.modal(scene.navigation)?.modalID)
+            && admitsInput(path, modal: scene.modalID)
     }
 
     func update(at mouse: MouseEvent) -> InteractionOutcome {

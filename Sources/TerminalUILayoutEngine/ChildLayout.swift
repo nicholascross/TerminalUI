@@ -110,6 +110,7 @@ extension LayoutMeasurer {
     /// Resolve and retain child assignments in the container's untranslated content coordinates.
     package func placeContent(in node: LayoutNode, size: WidgetSize, theme: Theme) -> ContentPlacement {
         if let retained = node.placement(at: size) { return retained }
+        node.statistics.metrics.placementBuilds += 1
         let resolved = resolveContent(in: node, size: size, theme: theme)
         node.remember(resolved, at: size)
         return resolved

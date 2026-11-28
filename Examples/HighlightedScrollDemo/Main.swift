@@ -84,16 +84,23 @@ struct HighlightedScrollDemo {
         let engine = UIEngine(theme: theme)
         let clock = ContinuousClock()
         _ = engine.renderGrid(root, width: 88, height: 30)
-        let samples = (0 ..< 40).compactMap { index -> Double? in
+        for index in 0 ..< 5 {
+            _ = engine.handleEvent(index.isMultiple(of: 2) ? .down : .pageDown, in: root)
+            _ = engine.repaintGrid(width: 88, height: 30)
+        }
+        let initial = engine.metrics
+        let samples = (5 ..< 40).map { index -> Double in
             let elapsed = clock.measure {
                 _ = engine.handleEvent(index.isMultiple(of: 2) ? .down : .pageDown, in: root)
                 _ = engine.repaintGrid(width: 88, height: 30)
             }
-            guard index >= 5 else { return nil } // Warm up before collecting samples.
             let time = elapsed.components
             return Double(time.seconds) * 1000 + Double(time.attoseconds) / 1e15
         }.sorted()
         print(String(format: "Median scroll input and repaint at 88×30 (%d samples) %.2f ms",
                      samples.count, samples[samples.count / 2]))
+        let metrics = engine.metrics
+        print("Paint placement checks per frame \((metrics.paintPlacementChecks - initial.paintPlacementChecks) / samples.count), "
+            + "additional allocations \(metrics.placementBuilds - initial.placementBuilds)")
     }
 }

@@ -14,19 +14,19 @@ package struct ChildPlacement {
 /// Allocation in content coordinates, independent of clipping and viewport translation.
 package struct ContentPlacement {
     package let children: [ChildPlacement]
-    package let unplaced: [LayoutNode]
     let nonparticipating: [LayoutNode]
     package let resize: StackResizeAllocation?
     package let resizeChildren: [LayoutNode]
     package let backdrop: ElementContainer.LayerPresentation.Backdrop?
+    private let spatialIndex: PlacementIndex
 
     init(children: [ChildPlacement] = [], unplaced: [LayoutNode] = [],
                  resize: StackResizeAllocation? = nil, resizeChildren: [LayoutNode] = [],
                  backdrop: ElementContainer.LayerPresentation.Backdrop? = nil) {
         self.children = children
-        self.unplaced = unplaced
         var excluded = unplaced
-        for child in children {
+        for (index, child) in children.enumerated() {
+            child.node.allocationOrdinal = index
             let content = child.rect.inset(by: child.node.element.insets)
             if content.width == 0 || content.height == 0 { excluded.append(child.node) }
         }
@@ -34,6 +34,16 @@ package struct ContentPlacement {
         self.resize = resize
         self.resizeChildren = resizeChildren
         self.backdrop = backdrop
+        spatialIndex = PlacementIndex(children)
+    }
+
+    package func ordinal(of child: LayoutNode) -> Int? {
+        let index = child.allocationOrdinal
+        return children.indices.contains(index) && children[index].node === child ? index : nil
+    }
+
+    package func intersecting(_ area: MouseRect, checks: inout Int) -> [Int] {
+        spatialIndex.intersecting(area, in: children, checks: &checks)
     }
 
     func hasSameAssignments(as other: Self) -> Bool {
@@ -62,11 +72,13 @@ package final class LayoutNode {
     package private(set) var element: Element
     package private(set) var children: [LayoutNode]
     package private(set) var mouse: MouseGeometry?
-    /// A layout that can change paint order also supplies hit and overlap order.
-    package var customPlacements: [ChildPlacement]? {
-        guard case let .custom(strategy) = element.container?.layout,
-              (strategy as? any ContainerLayout)?.hasOrderedDisjointPlacements != true else { return nil }
-        return contentPlacement?.children
+    package private(set) var publishedChildren: PublishedChildGeometry?
+    /// A reverse lookup in the current allocation. The allocation still verifies the child identity.
+    fileprivate var allocationOrdinal = -1
+    /// Layouts without an order/disjointness guarantee may need sibling recomposition.
+    package var checksPlacementOverlap: Bool {
+        guard case let .custom(strategy) = element.container?.layout else { return false }
+        return (strategy as? any ContainerLayout)?.hasOrderedDisjointPlacements != true
     }
     private(set) var contentPlacement: ContentPlacement? {
         didSet {
@@ -111,7 +123,7 @@ package final class LayoutNode {
            case let .boundary(new, _) = next.kind, old == new { return false }
         statistics.metrics.reconciliations += 1
         if occurrence != nil, element.pointerIdentity != next.pointerIdentity { occurrence = nil }
-        mouse = nil
+        retireGeometry()
         contentPlacement = nil
         placementSize = nil
         participationSize = nil
@@ -231,6 +243,43 @@ package final class LayoutNode {
     package func clearGeometry() {
         mouse = nil
         damageBaseline = nil
+    }
+
+    /// Retire only the branches that actually published geometry. A large allocation
+    /// can have many more children than the previous frame visited.
+    package func retireGeometry() {
+        clearGeometry()
+        retireChildGeometry()
+    }
+
+    package func retireChildGeometry() {
+        let previous = publishedChildren
+        publishedChildren = nil
+        for child in previous?.live ?? [] { child.retireGeometry() }
+    }
+
+    package func publishChildGeometry(
+        _ placement: ContentPlacement, origin: MouseRect, visiting children: [LayoutNode], target: LayoutNode?,
+    ) {
+        let previous = publishedChildren?.live ?? []
+        var live = children.filter { $0.mouse != nil }
+        if let target {
+            // Partial repaint only replaces the geometry along its damage path.
+            if live.isEmpty {
+                live = previous.filter { $0 !== target }
+                target.retireGeometry()
+            } else if previous.contains(where: { $0 === target }) {
+                live = previous
+            } else if let ordinal = placement.ordinal(of: target) {
+                live = previous
+                let insertion = live.firstIndex { (placement.ordinal(of: $0) ?? Int.max) > ordinal } ?? live.endIndex
+                live.insert(target, at: insertion)
+            }
+        } else {
+            let ids = Set(live.map(ObjectIdentifier.init))
+            for child in previous where !ids.contains(ObjectIdentifier(child)) { child.retireGeometry() }
+        }
+        publishedChildren = PublishedChildGeometry(placement: placement, origin: origin, live: live)
     }
 
     /// The terminal bounds are viewport coordinates. Only ordinary containers cache
@@ -374,9 +423,9 @@ package final class LayoutNode {
             guard let path = path(to: node), path.allSatisfy({ $0.mouse != nil }) else { return nil }
             for (index, pair) in zip(path, path.dropFirst()).enumerated() {
                 let (parent, child) = pair
-                if let placements = parent.customPlacements {
-                    guard let placement = placements.first(where: { $0.node === child }) else { return nil }
-                    if parent.overlapsSibling(placement, among: placements) { return Array(path.prefix(index + 1)) }
+                if parent.checksPlacementOverlap, let placement = parent.contentPlacement {
+                    guard let ordinal = placement.ordinal(of: child) else { return nil }
+                    if parent.overlapsSibling(at: ordinal, in: placement) { return Array(path.prefix(index + 1)) }
                 }
                 if parent.element.container?.repaintAsUnit == true { return Array(path.prefix(index + 1)) }
             }
@@ -388,26 +437,20 @@ package final class LayoutNode {
     private func repaintPathToState(_ target: RepaintTarget) -> [LayoutNode]? {
         guard mouse != nil else { return nil }
         if case let .state(key) = target, key == element.stateKey { return [self] }
-        if let placements = customPlacements {
-            for child in placements {
-                guard let path = child.node.repaintPathToState(target) else { continue }
-                return overlapsSibling(child, among: placements) || element.container?.repaintAsUnit == true ? [self] : [self] + path
-            }
-            return nil
-        }
-        for child in children {
+        guard let publishedChildren else { return nil }
+        for child in publishedChildren.live {
             guard let path = child.repaintPathToState(target) else { continue }
-            return element.container?.repaintAsUnit == true ? [self] : [self] + path
+            if element.container?.repaintAsUnit == true { return [self] }
+            if checksPlacementOverlap, let ordinal = publishedChildren.placement.ordinal(of: child),
+               overlapsSibling(at: ordinal, in: publishedChildren.placement) { return [self] }
+            return [self] + path
         }
         return nil
     }
 
-    private func overlapsSibling(_ child: ChildPlacement, among placements: [ChildPlacement]) -> Bool {
-        placements.contains { sibling in
-            guard sibling.node !== child.node else { return false }
-            let intersection = child.rect.intersecting(sibling.rect)
-            return intersection.width > 0 && intersection.height > 0
-        }
+    private func overlapsSibling(at ordinal: Int, in placement: ContentPlacement) -> Bool {
+        let hits = placement.intersecting(placement.children[ordinal].rect, checks: &statistics.metrics.paintPlacementChecks)
+        return hits.contains { $0 != ordinal }
     }
 
     private func hasSameMeasurement(as next: Element) -> Bool {

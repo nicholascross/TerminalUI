@@ -1,5 +1,12 @@
 import TerminalUICore
 
+/// The child allocation as it was published, including its translation into terminal cells.
+package struct PublishedChildGeometry {
+    package let placement: ContentPlacement
+    package let origin: MouseRect
+    package let live: [LayoutNode]
+}
+
 /// The published placement and hit regions of an element, in terminal cells.
 package struct MouseGeometry {
     package let bounds: MouseRect

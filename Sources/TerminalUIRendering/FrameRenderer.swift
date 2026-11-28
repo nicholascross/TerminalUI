@@ -5,7 +5,7 @@ import TerminalUILayoutEngine
 struct RenderEnvironment {
     let theme: Theme
     let focusedID: String?
-    var capturedPath: Set<ObjectIdentifier>?
+    var capturedPath: [LayoutNode] = []
 }
 
 /// Owns the live scene and the lifetime of its published input geometry.
@@ -29,10 +29,16 @@ final class FrameRenderer {
     private var preparedSurfaces: [ObjectIdentifier: PreparedSurface] = [:]
     private var resolvedNavigation: Element?
     private var resolvedNavigationRevision: Int?
+    private var resolvedModalID: String?
+    private var revealBranches: (target: String, branches: VisibilityBranches)?
+    private var focusContainment: [ObjectIdentifier: Bool] = [:]
+    private var focusContainmentID: String?
+    private var focusContainmentRevision: Int?
     private var checkedNavigationRevision = 0
     private var participationSize: WidgetSize?
     private(set) var geometry: FramePointerScene?
     weak var capturedSurface: FrameSurfaceCapture?
+    weak var selectionSource: FrameSelection?
     var textSelection: SelectableCell?
     var sceneRoot: LayoutNode? { layoutRoot }
     var textLayoutCount: Int {
@@ -72,13 +78,30 @@ final class FrameRenderer {
         layoutRoot?.navigationProjection(of: declaration)
     }
 
-    private func resolvedNavigationProjection(in root: LayoutNode) -> Element? {
+    private func resolvedNavigation(in root: LayoutNode) -> Element {
         let revision = statistics.placementOmissionRevision
         if resolvedNavigationRevision != revision {
-            resolvedNavigation = navigationProjection(of: root.element)
+            let navigation = navigationProjection(of: root.element) ?? root.element
+            resolvedNavigation = navigation
+            resolvedModalID = tree.modal(navigation)?.modalID
             resolvedNavigationRevision = revision
         }
-        return resolvedNavigation
+        return resolvedNavigation ?? root.element
+    }
+
+    private func containsFocus(_ node: LayoutNode, id: String?) -> Bool {
+        guard let id else { return false }
+        let revision = statistics.placementOmissionRevision
+        if focusContainmentID != id || focusContainmentRevision != revision {
+            focusContainment.removeAll(keepingCapacity: true)
+            focusContainmentID = id
+            focusContainmentRevision = revision
+        }
+        let key = ObjectIdentifier(node)
+        if let cached = focusContainment[key] { return cached }
+        let result = tree.containsFocus(node.navigationProjection(of: node.element) ?? node.element, id: id)
+        focusContainment[key] = result
+        return result
     }
 
     init(
@@ -184,6 +207,8 @@ final class FrameRenderer {
         invalidate()
         resolvedNavigationRevision = nil
         resolvedNavigation = nil
+        revealBranches = nil
+        focusContainment.removeAll(keepingCapacity: true)
         if let layoutRoot {
             layoutRoot.update(element)
             return layoutRoot
@@ -224,7 +249,9 @@ final class FrameRenderer {
                 }
             }
         }
-        geometry = FramePointerScene(root: root, navigation: resolvedNavigationProjection(in: root) ?? root.element, renderer: self)
+        let navigation = resolvedNavigation(in: root)
+        geometry = FramePointerScene(root: root, navigation: navigation, modalID: resolvedModalID,
+                                     statistics: statistics, renderer: self)
         return true
     }
 
@@ -234,7 +261,7 @@ final class FrameRenderer {
     ) -> CellGrid {
         statistics.metrics.frames += 1
         var environment = environment
-        environment.capturedPath = capturedSurface?.retainedPath
+        environment.capturedPath = capturedSurface?.path ?? selectionSource?.placementPath ?? []
         let theme = environment.theme
         let previous = retainedCanvas.flatMap { $0.width == width && $0.height == height ? $0 : nil }
         if case .selection = pendingRepaint, let previous, geometry != nil {
@@ -262,10 +289,9 @@ final class FrameRenderer {
         if let layoutRoot, let placement {
             placement.preparedSurfaces = preparedSurfaces
             let painter = FramePainter(
-                tree: tree,
                 placement: placement,
                 pointerMotionEnabled: pointerMotionEnabled, backdropFaintEnabled: backdropFaintEnabled,
-                statistics: statistics, environment: environment,
+                statistics: statistics, environment: environment, containsFocus: { self.containsFocus($0, id: environment.focusedID) },
             )
             UIEvaluationPhase.perform("painting") {
                 if repaintPaths.isEmpty {
@@ -282,8 +308,9 @@ final class FrameRenderer {
         hasLayoutDamage = false
         retainedCanvas = canvas
         if width > 0, height > 0, let layoutRoot {
-            geometry = FramePointerScene(root: layoutRoot, navigation: resolvedNavigationProjection(in: layoutRoot) ?? layoutRoot.element,
-                                         cells: canvas.selectableCells, renderer: self)
+            let navigation = resolvedNavigation(in: layoutRoot)
+            geometry = FramePointerScene(root: layoutRoot, navigation: navigation, modalID: resolvedModalID,
+                                         cells: canvas.selectableCells, statistics: statistics, renderer: self)
         }
         onResolved()
         return frame(from: canvas, selection: textSelection, theme: theme)
@@ -327,8 +354,12 @@ final class FrameRenderer {
     }
 
     private func framePlacement(_ root: LayoutNode, environment: RenderEnvironment) -> FramePlacement {
-        FramePlacement(root: root, states: states, targetID: visibilityTarget ?? environment.focusedID,
-                       measurement: measurement, theme: environment.theme)
+        let target = visibilityTarget ?? environment.focusedID
+        if let target, revealBranches?.target != target {
+            revealBranches = (target, VisibilityBranches(root: root, target: target))
+        }
+        return FramePlacement(root: root, states: states, targetID: target, measurement: measurement, theme: environment.theme,
+                              targetBranches: target == nil ? nil : revealBranches?.branches)
     }
 
     private func frame(from canvas: Canvas, selection: SelectableCell?, theme: Theme) -> CellGrid {

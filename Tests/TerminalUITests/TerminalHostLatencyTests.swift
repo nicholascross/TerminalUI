@@ -17,7 +17,7 @@ struct TerminalHostLatencyTests {
         _ = try encoder.prepare(#require(host.renderIfNeeded(app, size: size)))
         encoder.commit()
         let layoutCount = engine.textLayoutCount
-        let measurements = engine.metrics.measurements
+        let initial = engine.metrics
         let clock = ContinuousClock()
         var samples: [Duration] = []
         for index in 0 ..< 40 {
@@ -40,13 +40,16 @@ struct TerminalHostLatencyTests {
             #expect(frame.lines[0].hasPrefix(index.isMultiple(of: 2) ? "Entry 1" : "Entry 0"))
             #expect(app.viewCalls == 1)
             #expect(engine.textLayoutCount == layoutCount)
-            #expect(engine.metrics.measurements == measurements)
+            #expect(engine.metrics.measurements == initial.measurements)
+            #expect(engine.metrics.placementBuilds == initial.placementBuilds)
         }
         samples.sort()
         // Report timings without environment-sensitive performance assertions. This includes decoding,
         // dispatch, painting, encoding and a memory sink; terminal scheduling and I/O are excluded.
         print("Scroll input-to-output (scrollbar \(showsScrollbar), memory sink, 500 entries, 80x24, \(samples.count) samples): "
-            + "median \(samples[samples.count / 2]), p95 \(samples[samples.count * 95 / 100 - 1]); additional view calls: \(app.viewCalls - 1)")
+            + "median \(samples[samples.count / 2]), p95 \(samples[samples.count * 95 / 100 - 1]); "
+            + "paint placement checks per frame: \((engine.metrics.paintPlacementChecks - initial.paintPlacementChecks) / samples.count); "
+            + "additional view calls: \(app.viewCalls - 1)")
     }
 }
 

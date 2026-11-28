@@ -14,6 +14,24 @@ struct PreparedSurface {
     let plan: ResolvedSurface
 }
 
+/// Reveal can require specific branches outside the spatial query.
+struct VisibilityBranches {
+    private(set) var nodes: Set<ObjectIdentifier> = []
+    private(set) var children: [ObjectIdentifier: [LayoutNode]] = [:]
+
+    init(root: LayoutNode, target: String) {
+        func visit(_ node: LayoutNode) -> Bool {
+            guard node.element.isVisible else { return false }
+            let branches = node.children.filter { visit($0) }
+            let found = !branches.isEmpty || node.element.visibilityID == target || node.element.controlID == target
+            if found { nodes.insert(ObjectIdentifier(node)) }
+            if !branches.isEmpty { children[ObjectIdentifier(node)] = branches }
+            return found
+        }
+        _ = visit(root)
+    }
+}
+
 /// Resolves placements and reuses plans already needed for reveal or input.
 final class FramePlacement {
     private let measurement: LayoutMeasurer
@@ -21,36 +39,28 @@ final class FramePlacement {
     private let root: LayoutNode
     private let states: WidgetStateStore
     private let targetID: String?
+    private let targetBranches: VisibilityBranches?
     private var viewportsOnRevealPath: [ObjectIdentifier: ViewportPlacement] = [:]
     var preparedSurfaces: [ObjectIdentifier: PreparedSurface] = [:]
 
-    private lazy var targetBranches: Set<ObjectIdentifier> = {
-        guard let targetID else { return [] }
-        var branches = Set<ObjectIdentifier>()
-        func visit(_ node: LayoutNode) -> Bool {
-            guard node.element.isVisible else { return false }
-            var found = node.element.visibilityID == targetID || node.element.controlID == targetID
-            for child in node.children where visit(child) { found = true }
-            if found { branches.insert(ObjectIdentifier(node)) }
-            return found
-        }
-        _ = visit(root)
-        return branches
-    }()
-
     init(
         root: LayoutNode, states: WidgetStateStore, targetID: String?, measurement: LayoutMeasurer,
-        theme: Theme,
+        theme: Theme, targetBranches: VisibilityBranches? = nil,
     ) {
         self.root = root
         self.states = states
         self.targetID = targetID
+        self.targetBranches = targetBranches
         self.measurement = measurement
         self.theme = theme
     }
 
     func containsTarget(_ node: LayoutNode) -> Bool {
-        targetID != nil && targetBranches.contains(ObjectIdentifier(node))
+        targetBranches?.nodes.contains(ObjectIdentifier(node)) == true
+    }
+
+    func targetChildren(of node: LayoutNode) -> [LayoutNode] {
+        targetBranches?.children[ObjectIdentifier(node)] ?? []
     }
 
     func content(of node: LayoutNode, size: WidgetSize) -> ContentPlacement {
@@ -103,7 +113,7 @@ final class FramePlacement {
         let bounds: RevealBounds?
         if targetID != viewport.id, states.revealsContent(in: viewport.stateKey), containsTarget(node) {
             let placed = content(of: node, size: WidgetSize(width: width, height: height))
-            bounds = reveal(in: placed)
+            bounds = reveal(in: placed, of: node)
             if let bounds { offset = bounds.revealedOffset(from: offset, height: size.height, limit: limit) }
         } else {
             bounds = nil
@@ -123,8 +133,9 @@ final class FramePlacement {
         return WidgetSize(width: width, height: min(4096, max(size.height, height)))
     }
 
-    private func reveal(in placement: ContentPlacement) -> RevealBounds? {
-        for child in placement.children.reversed() where containsTarget(child.node) {
+    private func reveal(in placement: ContentPlacement, of node: LayoutNode) -> RevealBounds? {
+        for ordinal in targetChildren(of: node).compactMap(placement.ordinal(of:)).sorted(by: >) {
+            let child = placement.children[ordinal]
             if let bounds = reveal(child.node, in: child.rect) { return bounds }
         }
         return nil
@@ -140,7 +151,7 @@ final class FramePlacement {
             viewportsOnRevealPath[ObjectIdentifier(node)] = placed
             descendant = placed.reveal
         } else if element.container != nil || element.isComponentBoundary {
-            descendant = reveal(in: content(of: node, size: bounds.size))
+            descendant = reveal(in: content(of: node, size: bounds.size), of: node)
         } else {
             descendant = nil
         }
