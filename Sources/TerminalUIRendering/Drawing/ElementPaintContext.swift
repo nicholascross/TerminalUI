@@ -8,12 +8,19 @@ struct ElementPaintContext {
     let inherited: StyleOverride
     let active: Bool
     let focusedID: String?
-    let originX: Int
-    let originY: Int
-    let contentWidth: Int
-    let contentHeight: Int
+    let content: MouseRect
     let bounds: MouseRect
-    let manuallyScrolled: Set<String>
+    let manuallyScrolled: Set<WidgetStateKey>
+
+    var originX: Int { content.column }
+    var originY: Int { content.row }
+    var contentWidth: Int { content.width }
+    var contentHeight: Int { content.height }
+
+    func placingContent(in rect: MouseRect, scope: PaintScope) -> Self {
+        Self(element: element, theme: theme, inherited: inherited, active: active, focusedID: focusedID,
+             content: rect, bounds: scope.terminalBounds(of: rect), manuallyScrolled: manuallyScrolled)
+    }
 
     func resolved(_ role: TextRole, state: TextRole? = nil) -> TextStyle {
         let descendants = inherited.merging(element.styleOverride)

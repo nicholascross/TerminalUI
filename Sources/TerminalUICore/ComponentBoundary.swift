@@ -56,14 +56,9 @@ extension Element {
     package func replacingChildren(_ children: [Element]) -> Element {
         var copy = self
         switch kind {
-        case .column(let spacing, _): copy.kind = .column(spacing, children)
-        case .row(let spacing, _): copy.kind = .row(spacing, children)
-        case .layout(let strategy, _): copy.kind = .layout(strategy, children)
-        case .panel(let title, _, let header):
-            copy.kind = .panel(title, children[header == nil ? 0 : 1], header: header.map { _ in children[0] })
-        case .dialog(let id, let title, _): copy.kind = .dialog(id, title, children[0])
-        case .scroll(let id, _): copy.kind = .scroll(id, children[0])
-        case .overlay: copy.kind = .overlay(children[0], children[1])
+        case .container(var container):
+            container.children = children
+            copy.kind = .container(container)
         case .boundary(let boundary, _): copy.kind = .boundary(boundary, children[0])
         default: break
         }

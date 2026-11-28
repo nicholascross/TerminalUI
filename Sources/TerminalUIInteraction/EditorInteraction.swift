@@ -13,7 +13,7 @@ package struct EditorInteraction {
     }
 
     package func handle(_ key: KeyEvent, id: String, value: String, multiline: Bool) -> UIEventResult {
-        let stateID = (multiline ? "editor:" : "field:") + id
+        let stateID = WidgetStateKey(field: id, multiline: multiline)
         switch key {
         case .altCharacter, .controlCharacter: return .rebuild(action: .unhandledKey(key))
         default: break
@@ -91,14 +91,14 @@ package struct EditorInteraction {
         return .rebuild(action: nil)
     }
 
-    private func insert(_ text: String, chars: [Character], at position: Int, id: String, stateID: String) -> UIEventResult {
+    private func insert(_ text: String, chars: [Character], at position: Int, id: String, stateID: WidgetStateKey) -> UIEventResult {
         let prefix = String(chars.prefix(position)) + text
         let result = prefix + String(chars.dropFirst(position))
         states[stateID].editor.caret = prefix.count
         return .rebuild(action: .textChanged(id, result))
     }
 
-    private func verticalPosition(_ key: KeyEvent, characters chars: [Character], position: Int, stateID: String) -> Int {
+    private func verticalPosition(_ key: KeyEvent, characters chars: [Character], position: Int, stateID: WidgetStateKey) -> Int {
         let width = max(1, states[stateID].viewport.width ?? 4096)
         let coordinates = coordinates.positions(chars, width: width, multiline: true)
         let current = coordinates[position]

@@ -1,6 +1,6 @@
 import TerminalUICore
 
-/// Final geometry from a node's most recent paint, in terminal cells.
+/// The published placement and hit regions of an element, in terminal cells.
 package struct MouseGeometry {
     package let bounds: MouseRect
     package let clip: MouseRect

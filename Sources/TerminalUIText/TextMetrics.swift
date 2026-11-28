@@ -17,6 +17,6 @@ package struct TextMetrics {
     }
 
     package func cellLength(_ text: String) -> Int {
-        text.prefix(4096).reduce(0) { min(4096, $0 + max(1, CellWidth.width(of: $1))) }
+        CellWidth.length(of: text)
     }
 }

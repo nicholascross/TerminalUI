@@ -66,3 +66,12 @@ public extension ElementLayout {
         placeSubviews(in: size, subviews: subviews)
     }
 }
+
+/// A layout can opt into the engine's resize capture by returning a shared plan and allocation.
+package protocol ResizableElementLayout: ElementLayout {
+    var resizeAxis: StackLayout.Axis { get }
+    func planResize(
+        _ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?,
+        panels: [Int: StackPanelResize], previous: StackResizeAllocation?,
+    ) -> (size: WidgetSize, placements: [LayoutPlacement], resize: StackResizeAllocation?)
+}

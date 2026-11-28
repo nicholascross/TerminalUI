@@ -1,22 +1,14 @@
 /// A value describing a terminal interface. Rebuild it from application state after actions.
 public struct Element {
     package indirect enum Kind {
-        case text(String)
-        case paragraph(String)
-        case styledParagraph([TextSpan])
-        case column(Int, [Element])
-        case row(Int, [Element])
-        case panel(String, Element, header: Element?)
+        case text(TextContent)
         case button(String, String)
         case field(String, String, String, Bool)
         case list(String, [ListRow], String?)
         case table(String, [TableColumn], [TableRow], String?, Bool)
-        case dialog(String, String, Element)
-        case overlay(Element, Element)
-        case scroll(String, Element)
         case custom(any CustomWidget)
         case spacer, divider
-        case layout(any ElementLayout, [Element])
+        case container(ElementContainer)
         case component(any ComponentDescriptor)
         case boundary(ComponentBoundary, Element)
     }
@@ -40,7 +32,6 @@ public struct Element {
     package var wrapsParagraph = true
     package var submitID: String?
     package var menuResultsID: String?
-    package var isCompactDialog = false
     package var dismissalButtonID: String?
     package var allowsFocus = true
     package var prefersInitialFocus = false
@@ -55,8 +46,6 @@ public struct Element {
     package var listAxis: StackLayout.Axis = .vertical
     package var multiSelection: Set<String>?
     package var listPrefixWidth: Int { multiSelection == nil ? 2 : 6 }
-    package var followsEnd = false
-    package var showsScrollbar = false
     package var keyActions: [(key: KeyEvent, actionID: String, hint: String?)] = []
     package var shortcutHints = ""
     package var menuShortcutItems: [MenuItem] = []
@@ -70,13 +59,13 @@ public struct Element {
     package var showsPanelResizeHandle = true
     package var panelResizeDidEnd: (@MainActor (Int) -> Void)?
 
-    public static func text(_ value: String) -> Self { .init(kind: .text(value)) }
-    public static func paragraph(_ value: String) -> Self { .init(kind: .paragraph(value)) }
-    public static func paragraph(_ spans: [TextSpan]) -> Self { .init(kind: .styledParagraph(spans)) }
+    public static func text(_ value: String) -> Self { .init(kind: .text(.line(value))) }
+    public static func paragraph(_ value: String) -> Self { .init(kind: .text(.paragraph(.plain(value)))) }
+    public static func paragraph(_ spans: [TextSpan]) -> Self { .init(kind: .text(.paragraph(.styled(spans)))) }
     /// Set to false to give each source line one row and clip overflow at the right edge.
     public func wrapping(_ enabled: Bool) -> Self {
         switch kind {
-        case .paragraph, .styledParagraph:
+        case .text(.paragraph):
             var copy = self
             copy.wrapsParagraph = enabled
             return copy
@@ -85,12 +74,17 @@ public struct Element {
         }
     }
     public static func statusBar(_ value: String) -> Self { .text(value).role(.secondary) }
-    public static func column(spacing: Int = 0, _ children: [Self]) -> Self { .init(kind: .column(max(0, spacing), children)) }
-    public static func row(spacing: Int = 0, _ children: [Self]) -> Self { .init(kind: .row(max(0, spacing), children)) }
+    public static func column(spacing: Int = 0, _ children: [Self]) -> Self {
+        .container(.init(layout: .stack(axis: .vertical, spacing: max(0, spacing)), children: children))
+    }
+
+    public static func row(spacing: Int = 0, _ children: [Self]) -> Self {
+        .container(.init(layout: .stack(axis: .horizontal, spacing: max(0, spacing)), children: children))
+    }
     public static func panel(title: String, content: Self) -> Self { panel(title: title, content: content, header: nil) }
 
     package static func panel(title: String, content: Self, header: Self?) -> Self {
-        .init(kind: .panel(title, content, header: header))
+        .container(.init(layout: .frame(title: title), children: header.map { [$0, content] } ?? [content]))
     }
 
     /// Enables dragging one border of this panel in a row or column. Sizes include borders and padding.
@@ -100,7 +94,7 @@ public struct Element {
         id: String, edge: PanelResizeEdge, minimum: Int = 0, maximum: Int? = nil,
         preferredSize: Int? = nil, showsHandle: Bool = true, onResize: (@MainActor (Int) -> Void)? = nil,
     ) -> Self {
-        guard case .panel = kind else { return self }
+        guard let container, container.frameTitle != nil, container.modalID == nil else { return self }
         var copy = self
         copy.panelResize = PanelResize(id: id, edge: edge, minimum: minimum, maximum: maximum, preferredSize: preferredSize)
         copy.showsPanelResizeHandle = showsHandle
@@ -196,21 +190,38 @@ public struct Element {
 
     /// An enabled scrollbar reserves one trailing column when space permits and appears when content overflows.
     public static func scrollView(id: String, content: Self, followsEnd: Bool = false, showsScrollbar: Bool) -> Self {
-        var element = Self(kind: .scroll(id, content))
-        element.followsEnd = followsEnd
-        element.showsScrollbar = showsScrollbar
-        return element
+        .container(.init(layout: .fill, children: [content],
+                         viewport: .init(id: id, followsEnd: followsEnd, showsScrollbar: showsScrollbar)))
     }
 
-    public static func dialog(id: String, title: String, content: Self) -> Self { .init(kind: .dialog(id, title, content)) }
+    public static func dialog(id: String, title: String, content: Self) -> Self {
+        dialog(id: id, title: title, content: content, compact: false)
+    }
+
+    package static func dialog(id: String, title: String, content: Self, compact: Bool) -> Self {
+        let presentation: ElementContainer.LayerPresentation? = compact ? .init(horizontal: .center, vertical: .center, backdrop: .dimmed) {
+            available, intrinsic, fitting in
+            let maxWidth = min(64, available.width > 8 ? available.width - 2 : available.width)
+            let maxHeight = available.height > 6 ? available.height - 2 : available.height
+            let width = min(maxWidth, max(CellWidth.length(of: title) + 4, intrinsic(maxWidth).width))
+            let height = min(maxHeight, fitting(LayoutProposal(width: width, height: maxHeight)).height)
+            return WidgetSize(width: width, height: height)
+        } : nil
+        return .container(.init(layout: .frame(title: title), children: [content], modalID: id, layerPresentation: presentation))
+    }
     public static func custom(_ widget: any CustomWidget) -> Self { .init(kind: .custom(widget)) }
     /// Hosts ordinary children using a custom measurement and placement strategy.
     public static func layout(_ strategy: any ElementLayout, children: [Self]) -> Self {
-        .init(kind: .layout(strategy, children))
+        .container(.init(layout: .custom(strategy), children: children))
     }
+
+    package static func container(_ container: ElementContainer) -> Self { .init(kind: .container(container)) }
+
     public static func spacer() -> Self { .init(kind: .spacer, widthRule: .fill(), heightRule: .fill()) }
     public static func divider() -> Self { .init(kind: .divider) }
-    public func overlay(_ element: Self?) -> Self { element.map { .init(kind: .overlay(self, $0)) } ?? self }
+    public func overlay(_ element: Self?) -> Self {
+        element.map { .container(.init(layout: .overlay, children: [self, $0], childInput: .topmost)) } ?? self
+    }
     public func width(_ rule: LayoutSize) -> Self {
         var copy = self
         copy.widthRule = rule

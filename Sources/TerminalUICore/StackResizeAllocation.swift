@@ -1,6 +1,6 @@
 /// Size preferences for the panels that opted in, indexed by visible stack child.
 package struct StackPanelResize: Equatable {
-    let stateKey: String
+    let stateKey: WidgetStateKey
     let edge: PanelResizeEdge
     package let limits: ClosedRange<Int>
     package var preferred: Int?

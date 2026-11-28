@@ -48,7 +48,7 @@ package struct KeyboardRouter {
         }
         let controls = tree.focusables(active)
         guard !controls.isEmpty else {
-            if case .escape = key, case let .dialog(id, _, _) = active.kind { return .rebuild(action: .dismissRequested(id)) }
+            if case .escape = key, let id = active.modalID { return .rebuild(action: .dismissRequested(id)) }
             focus.setFocus(nil)
             return .rebuild(action: .unhandledKey(key))
         }
@@ -58,7 +58,7 @@ package struct KeyboardRouter {
             focus.setFocus(controls[(index + (key == .tab ? 1 : controls.count - 1)) % controls.count].0)
             return .rebuild(action: nil)
         }
-        if key == .escape, case let .dialog(id, _, _) = active.kind { return .rebuild(action: .dismissRequested(id)) }
+        if key == .escape, let id = active.modalID { return .rebuild(action: .dismissRequested(id)) }
         guard let control = controls.first(where: { $0.0 == focus.focusedID })?.1 else { return .rebuild(action: nil) }
         if key == .down, let resultsID = control.menuResultsID {
             focus.setFocus(resultsID)
@@ -73,7 +73,7 @@ package struct KeyboardRouter {
         let result = handleControl(key, control: control, theme: theme)
         if (key == .left || key == .right), result.action == .unhandledKey(key),
            let panel = tree.tabbedPanel(in: active, matching: { panel, _ in tree.containsFocus(panel, id: focus.focusedID) }),
-           case let .panel(_, _, header?) = panel.kind {
+           let header = panel.container?.header {
             return handlePanelKey(key, header: header, theme: theme)
         }
         return result
@@ -94,16 +94,15 @@ package struct KeyboardRouter {
             return editor.handle(key, id: id, value: value, multiline: multiline)
         case .list, .table:
             return collection.handle(key, control: control)
-        case let .panel(_, _, header?):
-            return handlePanelKey(key, header: header, theme: theme)
         case let .custom(widget):
             switch widget.respond(to: key, context: WidgetEventContext(focused: true, theme: theme)) {
             case .unhandled: return .rebuild(action: .unhandledKey(key))
             case .consumed: return .rebuild(action: nil)
             case let .action(action): return .rebuild(action: action)
             }
-        case let .scroll(id, _):
-            let stateID = "scroll:" + id
+        case let .container(container):
+            if let header = container.header { return handlePanelKey(key, header: header, theme: theme) }
+            guard container.viewport != nil, let stateID = control.stateKey else { break }
             let step = max(1, states[stateID].viewport.height ?? 1)
             switch key {
             case .up: states[stateID].viewport.offset = max(0, (states[stateID].viewport.offset ?? 0) - 1)

@@ -27,8 +27,10 @@ extension ComponentRuntime {
                 return ListRow(id: row.id, title: row.title, isEnabled: row.isEnabled, activationID: scoped(local))
             }, selection)
         case .table(let id, let columns, let rows, let selection, let bordered): value.kind = .table(scoped(id), columns, rows, selection, bordered)
-        case .dialog(let id, let title, let child): value.kind = .dialog(scoped(id), title, child)
-        case .scroll(let id, let child): value.kind = .scroll(scoped(id), child)
+        case .container(var container):
+            if let id = container.modalID { container.modalID = scoped(id) }
+            if let id = container.viewport?.id { container.viewport?.id = scoped(id) }
+            value.kind = .container(container)
         case .custom(let widget):
             if let id = widget.id {
                 let actions = element.localMenuActionIDs.mapValues(scoped)

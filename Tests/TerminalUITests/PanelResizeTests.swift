@@ -1,9 +1,14 @@
+import TerminalUICore
 import TerminalUIEngine
 import Testing
 
 struct PanelResizeTests {
-    @Test(arguments: [false, true])
-    func `row resizing shares space within both panes' bounds`(negotiated: Bool) throws {
+    enum Layout: CaseIterable {
+        case row, stack, custom
+    }
+
+    @Test(arguments: Layout.allCases)
+    func `row resizing shares space within both panes' bounds`(layout: Layout) throws {
         let engine = UIEngine()
         let panes: [Element] = [
             .panel(title: "Files", content: .paragraph("alpha beta gamma delta epsilon zeta"))
@@ -13,9 +18,11 @@ struct PanelResizeTests {
                 .layoutSizing(width: .flexible(minimum: 14, maximum: 28), height: .flexible()),
             .panel(title: "Fixed", content: .text("Notes")).width(.fixed(12)),
         ]
-        let row = negotiated
-            ? Element.layout(StackLayout(axis: .horizontal, spacing: 1), children: panes)
-            : Element.row(spacing: 1, panes)
+        let row = switch layout {
+        case .row: Element.row(spacing: 1, panes)
+        case .stack: Element.layout(StackLayout(axis: .horizontal, spacing: 1), children: panes)
+        case .custom: Element.layout(ResizableRow(), children: panes)
+        }
         let view = Element.column([.text("Header"), row.height(.fill()), .statusBar("Footer")])
         let initial = engine.render(view, width: 60, height: 9)
         let rightEdge = try #require(Array(initial[1]).firstIndex(of: "┐"))
@@ -152,5 +159,29 @@ struct PanelResizeTests {
         let frame = UIEngine().render(view, width: 80, height: 5)
         #expect(Array(frame[0]).firstIndex(of: "┐") == 15)
         #expect(Array(frame[0]).lastIndex(of: "┌") == 32)
+    }
+}
+
+private struct ResizableRow: ResizableElementLayout {
+    let stack = StackLayout(axis: .horizontal, spacing: 1)
+    let resizeAxis = StackLayout.Axis.horizontal
+
+    func sizing(subviews: [LayoutSubview]) -> (width: LayoutPreference, height: LayoutPreference) {
+        stack.sizing(subviews: subviews)
+    }
+
+    func sizeThatFits(_ proposal: LayoutProposal, subviews: [LayoutSubview]) -> WidgetSize {
+        stack.sizeThatFits(proposal, subviews: subviews)
+    }
+
+    func placeSubviews(in size: WidgetSize, subviews: [LayoutSubview]) -> [LayoutPlacement] {
+        stack.placeSubviews(in: size, subviews: subviews)
+    }
+
+    func planResize(
+        _ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?,
+        panels: [Int: StackPanelResize], previous: StackResizeAllocation?,
+    ) -> (size: WidgetSize, placements: [LayoutPlacement], resize: StackResizeAllocation?) {
+        stack.planResize(proposal, subviews: subviews, alignment: alignment, panels: panels, previous: previous)
     }
 }

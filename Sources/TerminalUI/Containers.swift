@@ -133,8 +133,7 @@ public struct Dialog<Content: TerminalView>: PrimitiveView {
         self.content = content()
     }
     package func lower(path: [CompositionAddress]) -> [Element] {
-        var element = Element.dialog(id: id, title: title, content: rootElement(lowerView(content, path: path)))
-        element.isCompactDialog = compact
+        var element = Element.dialog(id: id, title: title, content: rootElement(lowerView(content, path: path)), compact: compact)
         element.compositionPath = path
         return [element]
     }

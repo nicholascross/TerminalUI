@@ -2,7 +2,11 @@ import TerminalUICore
 
 package extension LayoutMeasurer {
     func subviews(of node: LayoutNode, theme: Theme) -> [LayoutSubview] {
-        node.children.filter(\.element.isVisible).map { child in
+        subviews(for: node.children.filter(\.element.isVisible), theme: theme)
+    }
+
+    func subviews(for children: [LayoutNode], theme: Theme) -> [LayoutSubview] {
+        children.map { child in
             LayoutSubview(width: preference(of: child, vertical: false, theme: theme),
                           height: preference(of: child, vertical: true, theme: theme),
                           isSpacer: { if case .spacer = child.element.kind { true } else { false } }()) { proposal in
@@ -26,37 +30,56 @@ package extension LayoutMeasurer {
         let inner = LayoutProposal(width: offeredWidth.map { max(0, $0 - horizontal) },
                                    height: offeredHeight.map { max(0, $0 - vertical) })
         var size: WidgetSize
-        if let stack = resizableStack(of: node, theme: theme) {
-            size = stack.plan(inner).size
-            size = WidgetSize(width: size.width + horizontal, height: size.height + vertical)
+        if let container = element.container,
+                  let content = measureContainer(container, in: node, proposal: inner, theme: theme) {
+            size = WidgetSize(width: content.width + horizontal, height: content.height + vertical)
+        } else if element.isComponentBoundary, let content = measureContent(.fill, in: node, proposal: inner, theme: theme) {
+            size = WidgetSize(width: content.width + horizontal, height: content.height + vertical)
         } else {
-            switch element.kind {
-            case let .layout(strategy, _):
-                size = strategy.sizeThatFits(inner, subviews: subviews(of: node, theme: theme))
-                size = WidgetSize(width: size.width + horizontal, height: size.height + vertical)
-            case .boundary:
-                let child = measure(node.children[0], proposal: inner, theme: theme)
-                size = WidgetSize(width: child.width + horizontal, height: child.height + vertical)
-            case .panel, .dialog:
-                let child = measure(node.children[node.children.count - 1], proposal: LayoutProposal(
-                    width: inner.width.map { max(0, $0 - 2) }, height: inner.height.map { max(0, $0 - 2) }), theme: theme)
-                let headerWidth = panelHeaderWidth(node, available: max(0, (inner.width ?? 4096) - 2), theme: theme)
-                size = WidgetSize(width: max(child.width, headerWidth) + horizontal + 2, height: child.height + vertical + 2)
-            case .scroll:
-                let gutter = element.scrollbarWidth(for: inner.width)
-                let child = measure(node.children[0], proposal: LayoutProposal(width: inner.width.map { $0 - gutter }), theme: theme)
-                size = WidgetSize(width: (inner.width ?? child.width + gutter) + horizontal,
-                                  height: (inner.height ?? child.height) + vertical)
-            default:
-                let measured = measure(node, width: offeredWidth ?? 4096, theme: theme)
-                size = WidgetSize(width: measured.0, height: measured.1)
-            }
+            let measured = measure(node, width: offeredWidth ?? 4096, theme: theme)
+            size = WidgetSize(width: measured.0, height: measured.1)
         }
         // Explicit dimensions and caps apply to the complete element, including decoration.
         size.width = constrained(size.width, by: widthPreference)
         size.height = constrained(size.height, by: heightPreference)
         node.remember(size, for: proposal)
         return size
+    }
+
+    private func measureContainer(
+        _ container: ElementContainer, in node: LayoutNode, proposal: LayoutProposal, theme: Theme,
+    ) -> WidgetSize? {
+        guard let viewport = container.viewport else {
+            return measureContent(container.layout, in: node, proposal: proposal, theme: theme)
+        }
+        let gutter = viewport.scrollbarWidth(for: proposal.width)
+        let contentProposal = LayoutProposal(width: proposal.width.map { $0 - gutter })
+        let content: WidgetSize
+        if let measured = measureContent(container.layout, in: node, proposal: contentProposal, theme: theme) {
+            content = measured
+        } else {
+            let measured = measureContent(container.layout, in: node, width: contentProposal.width ?? 4096, theme: theme)
+            content = WidgetSize(width: measured.0, height: measured.1)
+        }
+        return WidgetSize(width: proposal.width ?? content.width + gutter, height: proposal.height ?? content.height)
+    }
+
+    private func measureContent(
+        _ layout: ElementContainer.Layout, in node: LayoutNode, proposal: LayoutProposal, theme: Theme,
+    ) -> WidgetSize? {
+        switch layout {
+        case .fill:
+            return node.children.first.map { measure($0, proposal: proposal, theme: theme) }
+        case .custom, .stack:
+            return childLayout(layout, of: node, theme: theme, negotiatedOnly: true)?.sizeThatFits(proposal)
+        case .frame:
+            let inner = LayoutProposal(width: proposal.width.map { max(0, $0 - 2) }, height: proposal.height.map { max(0, $0 - 2) })
+            let child = measure(node.children[node.children.count - 1], proposal: inner, theme: theme)
+            let headerWidth = panelHeaderWidth(node, available: max(0, (proposal.width ?? 4096) - 2), theme: theme)
+            return WidgetSize(width: max(child.width, headerWidth) + 2, height: child.height + 2)
+        case .overlay:
+            return nil
+        }
     }
 
     private func offered(_ available: Int?, preference: LayoutPreference) -> Int? {
@@ -96,19 +119,24 @@ package extension LayoutMeasurer {
         let rule = vertical ? element.heightRule : element.widthRule
         let explicit = vertical ? element.hasExplicitHeight : element.hasExplicitWidth
         if explicit || rule != .content {
-            switch rule {
-            case .content: return .content
-            case let .fixed(value): return .fixed(value)
-            case let .fit(maximum): return .fit(maximum: maximum)
-            case let .fill(weight): return .flexible(weight: weight)
-            }
+            return rule.preference
         }
         switch element.kind {
         case .boundary: return preference(of: node.children[0], vertical: vertical, theme: theme)
         case .list where element.listAxis == .horizontal: return vertical ? .content : .flexible()
-        case .scroll, .list, .table, .spacer: return .flexible()
+        case .list, .table, .spacer: return .flexible()
         case .field: return vertical ? .content : .flexible()
-        case .panel, .dialog:
+        case let .container(container):
+            if container.viewport != nil { return .flexible() }
+            return containerPreference(container.layout, of: node, vertical: vertical, theme: theme)
+        default: return .content
+        }
+    }
+
+    private func containerPreference(_ layout: ElementContainer.Layout, of node: LayoutNode, vertical: Bool, theme: Theme) -> LayoutPreference {
+        switch layout {
+        case .frame:
+            let element = node.element
             let child = preference(of: node.children[node.children.count - 1], vertical: vertical, theme: theme)
             let inset = vertical ? element.insets.top + element.insets.bottom : element.insets.leading + element.insets.trailing
             switch child {
@@ -119,7 +147,7 @@ package extension LayoutMeasurer {
                                  maximum: maximum.map { min(4096, max(0, min(4096, $0)) + min(4096, inset) + 2) }, weight: weight)
             default: return .content
             }
-        case let .layout(strategy, _):
+        case let .custom(strategy):
             let sizing = strategy.sizing(subviews: subviews(of: node, theme: theme))
             let result = vertical ? sizing.height : sizing.width
             return result == .automatic ? .content : result

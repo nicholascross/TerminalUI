@@ -49,13 +49,15 @@ public final class UIEngine {
         let layouts = NodeTextLayouts(cache: cache, tracksSource: textSelectionEnabled)
         let metrics = TextMetrics()
         let measurement = LayoutMeasurer(textLayouts: layouts, metrics: metrics, panelSize: { states[$0].panelSize })
-        let allocation = LayoutAllocator(measurement: measurement, metrics: metrics)
-        let painters = BuiltInPainters(field: FieldPainter(states: states, coordinates: coordinates),
-                                       list: ListPainter(states: states, textLayouts: cache, metrics: metrics),
-                                       table: TablePainter(states: states, allocation: allocation, metrics: metrics),
-                                       custom: CustomWidgetPainter())
+        let painters = BuiltInPainters(
+            text: TextPainter(layouts: layouts, metrics: metrics),
+            field: FieldPainter(coordinates: coordinates),
+            list: ListPainter(textLayouts: cache, metrics: metrics),
+            table: TablePainter(metrics: metrics),
+            custom: CustomWidgetPainter(),
+        )
         renderer = FrameRenderer(states: states, tree: tree, textLayouts: layouts, metrics: metrics,
-                                 measurement: measurement, allocation: allocation, painters: painters,
+                                 measurement: measurement, painters: painters,
                                  panelResizingEnabled: panelResizingEnabled, backdropFaintEnabled: backdropFaintEnabled)
     }
 

@@ -21,16 +21,13 @@ package final class PointerRouter {
         init(node: LayoutNode, path: [LayoutNode]) {
             self.node = node
             element = node.element
-            viewports = path.filter {
-                if case .scroll = $0.element.kind { return true }
-                return false
-            }
+            viewports = path.filter { $0.element.viewport != nil }
         }
     }
 
     private struct ScrollStep {
         let id: String
-        let state: String
+        let state: WidgetStateKey
         let offset: Int
     }
 
@@ -103,7 +100,7 @@ package final class PointerRouter {
             return path
         }
         guard let path, let node = path.last, canHit(path, modal: mouseModalID(root.element)),
-              hasSameSelectionSource(old, node.element) else {
+              let source = old.textSource, let next = node.element.textSource, source.hasSameSource(as: next) else {
             clearSelection()
             return
         }
@@ -120,20 +117,6 @@ package final class PointerRouter {
             if let path = selectionPath(in: child, matching: matches) { return [node] + path }
         }
         return nil
-    }
-
-    private func hasSameSelectionSource(_ old: Element, _ new: Element) -> Bool {
-        switch (old.kind, new.kind) {
-        case let (.text(a), .text(b)), let (.paragraph(a), .paragraph(b)):
-            return a.utf8.elementsEqual(b.utf8)
-        case let (.styledParagraph(a), .styledParagraph(b)):
-            if a.count == b.count, zip(a, b).allSatisfy({ $0.text.utf8.elementsEqual($1.text.utf8) }) { return true }
-            return a.lazy.flatMap { $0.text.utf8 }.elementsEqual(b.lazy.flatMap { $0.text.utf8 })
-        case let (.paragraph(text), .styledParagraph(spans)), let (.styledParagraph(spans), .paragraph(text)):
-            return text.utf8.elementsEqual(spans.lazy.flatMap { $0.text.utf8 })
-        default:
-            return false
-        }
     }
 
     @discardableResult
@@ -294,10 +277,7 @@ package final class PointerRouter {
 
     private func canHit(_ path: [LayoutNode], modal: String?) -> Bool {
         guard let modal else { return true }
-        return path.contains {
-            if case let .dialog(id, _, _) = $0.element.kind { return id == modal }
-            return false
-        }
+        return path.contains { $0.element.modalID == modal }
     }
 
     private func updateSelection(_ drag: Drag, at mouse: MouseEvent, geometry: RenderedGeometry) -> InteractionOutcome {
@@ -308,7 +288,7 @@ package final class PointerRouter {
         guard mouse.kind == .release else { return .textSelection(copy: nil) }
         self.drag = nil
         let text = textSelection.flatMap { selection in
-            selectionTarget.flatMap { selectionText(in: $0.node.element, range: selection.source) }
+            selectionTarget?.node.element.textSource?.text(in: selection.source)
         }
         if textSelection == nil { selectionTarget = nil }
         return .textSelection(copy: text)
@@ -379,34 +359,8 @@ package final class PointerRouter {
         return nil
     }
 
-    private func selectionText(in element: Element, range: Range<Int>) -> String? {
-        switch element.kind {
-        case let .text(text), let .paragraph(text):
-            return String(bytes: text.utf8.dropFirst(range.lowerBound).prefix(range.count), encoding: .utf8)
-        case let .styledParagraph(spans):
-            var text = ""
-            var offset = 0
-            for span in spans {
-                let bytes = span.text.utf8
-                let end = offset + bytes.count
-                let lower = max(offset, range.lowerBound)
-                let upper = min(end, range.upperBound)
-                if lower < upper {
-                    let selected = bytes.dropFirst(lower - offset).prefix(upper - lower)
-                    guard let fragment = String(bytes: selected, encoding: .utf8) else { return nil }
-                    text += fragment
-                }
-                if end >= range.upperBound { break }
-                offset = end
-            }
-            return text
-        default: return nil
-        }
-    }
-
     private func mouseModalID(_ root: Element) -> String? {
-        if let active = tree.modal(root), case let .dialog(id, _, _) = active.kind { return id }
-        return nil
+        tree.modal(root)?.modalID
     }
 
     private func mousePath(_ node: LayoutNode, at mouse: MouseEvent) -> [LayoutNode] {
@@ -419,13 +373,14 @@ package final class PointerRouter {
     }
 
     private func mouseChildren(of node: LayoutNode) -> ArraySlice<LayoutNode> {
-        if case .overlay = node.element.kind { return node.children.suffix(1) }
+        if node.element.onlyTopmostChildReceivesInput { return node.children.suffix(1) }
         return node.children[...]
     }
 
     private func isMouseControl(_ element: Element) -> Bool {
         switch element.kind {
-        case .button, .field, .list, .table, .scroll, .custom, .panel, .dialog: true
+        case .button, .field, .list, .table, .custom: true
+        case let .container(container): container.viewport != nil || container.frameTitle != nil || container.modalID != nil
         default: false
         }
     }
@@ -450,7 +405,7 @@ package final class PointerRouter {
     private func pressMouse(_ mouse: MouseEvent, on node: LayoutNode, item: String?, theme: Theme) -> InteractionOutcome {
         let element = node.element
         switch element.kind {
-        case .panel, .dialog:
+        case let .container(container) where container.frameTitle != nil || container.modalID != nil:
             let controls = tree.focusables(element)
             if !controls.contains(where: { $0.0 == focus.focusedID }), let first = controls.first { focus.setFocus(first.0) }
         case let .custom(widget):
@@ -464,7 +419,7 @@ package final class PointerRouter {
         case let .list(id, rows, _) where element.multiSelection != nil:
             focus.setFocus(id)
             guard let row = rows.first(where: { $0.id == item }) else { return .rebuild(nil) }
-            states["list:" + id].listCursor = row.id
+            states[WidgetStateKey(.list, id)].listCursor = row.id
             return .rebuild(row.isEnabled ? .selectionChanged(id, row.id) : nil)
         case let .list(id, _, _), let .table(id, _, _, _, _):
             focus.setFocus(id)
@@ -496,20 +451,16 @@ package final class PointerRouter {
         let column = local.column + geometry.horizontalOffset
         let candidates = coordinates.indices.filter { coordinates[$0].row == row }
         let caret = candidates.min { abs(coordinates[$0].column - column) < abs(coordinates[$1].column - column) } ?? chars.count
-        let stateID = (multiline ? "editor:" : "field:") + id
+        let stateID = WidgetStateKey(field: id, multiline: multiline)
         states[stateID].editor.caret = caret
         states[stateID].editor.selection = nil
         states[stateID].editor.preferredColumn = nil
     }
 
-    private func scrollState(_ element: Element) -> (id: String, state: String)? {
-        switch element.kind {
-        case let .scroll(id, _): (id, "scroll:" + id)
-        case let .list(id, _, _): (id, "list:" + id)
-        case let .table(id, _, _, _, _): (id, "table:" + id)
-        case .field(let id, _, _, true): (id, "editor:" + id)
-        default: nil
-        }
+    private func scrollState(_ element: Element) -> (id: String, state: WidgetStateKey)? {
+        if case .field(_, _, _, false) = element.kind { return nil }
+        guard let id = element.viewportID, let state = element.stateKey else { return nil }
+        return (id, state)
     }
 
     private func scrollWithMouse(_ mouse: MouseEvent, path: [LayoutNode], theme: Theme) -> InteractionOutcome {

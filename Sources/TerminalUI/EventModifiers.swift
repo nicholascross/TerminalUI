@@ -79,7 +79,7 @@ extension TerminalView {
     /// Handles Escape and any built-in dismissal button, including a menu's Return button.
     @MainActor public func onDismiss(_ action: @escaping @MainActor () -> Void) -> ModifiedView<Self> {
         ModifiedView(content: self, deferToBody: true) { element in
-            guard case .dialog(let id, _, _) = element.kind else { preconditionFailure("onDismiss requires a dialog") }
+            guard let id = element.modalID else { preconditionFailure("onDismiss requires a dialog") }
             var value = element
             value.behaviors.removeAll {
                 $0.event == .dismiss || ($0.event == .activate && $0.controlID == element.dismissalButtonID)

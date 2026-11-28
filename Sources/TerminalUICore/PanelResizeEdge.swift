@@ -18,8 +18,8 @@ package struct PanelResize: Equatable {
     package let maximum: Int
     package let preferredSize: Int?
 
-    package var stateKey: String {
-        "panelResize:" + (edge.vertical ? "height:" : "width:") + id
+    package var stateKey: WidgetStateKey {
+        WidgetStateKey(edge.vertical ? .panelHeight : .panelWidth, id)
     }
 
     init(id: String, edge: PanelResizeEdge, minimum: Int, maximum: Int?, preferredSize: Int?) {

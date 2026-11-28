@@ -36,8 +36,7 @@ struct TargetedRepaintTests {
             TextSpan("界 wide\nshort\n\n🙂 emoji\nlast long row", role: .warning),
         ])
         let scroll = Element.scrollView(id: "scroll", content: text, showsScrollbar: showsScrollbar).height(.fixed(3))
-        var compact = Element.dialog(id: "compact", title: "Compact", content: scroll)
-        compact.isCompactDialog = true
+        let compact = Element.dialog(id: "compact", title: "Compact", content: scroll, compact: true)
         let views: [Element] = [
             .column([.text("header"), scroll, .text("footer")]).background(.blue),
             .row([.text("left").width(.fixed(6)), scroll.width(.fill())]).padding(.all(1)),
@@ -130,6 +129,78 @@ struct TargetedRepaintTests {
         let actual = engine.repaintGrid(width: 20, height: 4)
         #expect(probe.draws == draws + 1)
         #expect(actual == reference.renderGrid(root, width: 20, height: 4))
+    }
+
+    @Test func `a decorated layout can own modal input and repaint a nested viewport`() {
+        let items = Element.list(id: "items", rows: (0 ..< 12).map {
+            ListRow(id: String($0), title: "Item \($0)")
+        }, selection: nil).height(.fixed(2))
+        let viewport = Element.scrollView(id: "viewport", content: .column([
+            .text("Heading"),
+            items,
+            .paragraph("Extra\nExtra\nExtra\nExtra"),
+        ]))
+        let modal = Element.container(.init(layout: .custom(InsetLayout()), children: [viewport],
+                                            modalID: "custom-modal", decoration: EdgeMarker())).width(.fill())
+        let root = Element.row([.button("Back", id: "background").width(.fixed(8)), modal])
+        let engine = UIEngine()
+        let reference = UIEngine()
+        for value in [engine, reference] {
+            #expect(value.focus("items", in: root))
+        }
+        let first = engine.renderGrid(root, width: 24, height: 7)
+        #expect(first == reference.renderGrid(root, width: 24, height: 7))
+        #expect(first.lines[0].contains("~"))
+        #expect(first.lines[2].contains("Item 0"))
+
+        let scroll = MouseEvent(.scrollDown, column: 11, row: 2)
+        #expect(engine.handleMouseEvent(scroll) == .repaint)
+        #expect(reference.handleMouseEvent(scroll) == .repaint)
+        let targeted = engine.repaintGrid(width: 24, height: 7)
+        #expect(targeted == reference.renderGrid(root, width: 24, height: 7))
+        #expect(targeted.lines[2].contains("Item 3"))
+
+        let click = MouseEvent(.press, column: 11, row: 2)
+        #expect(engine.handleMouseEvent(click).action == .selectionChanged("items", "3"))
+        #expect(reference.handleMouseEvent(click).action == .selectionChanged("items", "3"))
+        #expect(engine.handle(.escape, in: root) == .dismissRequested("custom-modal"))
+        #expect(!engine.focus("background", in: root))
+    }
+
+    @Test func `an unplaced child loses its previous hit target on resize`() {
+        let root = Element.layout(InsetLayout(minimumWidth: 12), children: [.button("Action", id: "child")])
+        let engine = UIEngine()
+        let press = MouseEvent(.press, column: 2, row: 1)
+        let release = MouseEvent(.release, column: 2, row: 1)
+        _ = engine.renderGrid(root, width: 14, height: 4)
+        _ = engine.handleMouseEvent(press)
+        _ = engine.repaintGrid(width: 14, height: 4)
+        #expect(engine.handleMouseEvent(release).action == .activated("child"))
+
+        _ = engine.repaintGrid(width: 10, height: 4)
+        _ = engine.handleMouseEvent(press)
+        #expect(engine.handleMouseEvent(release).action == nil)
+    }
+}
+
+private struct InsetLayout: ElementLayout {
+    var minimumWidth = 0
+
+    func sizeThatFits(_ proposal: LayoutProposal, subviews: [LayoutSubview]) -> WidgetSize {
+        .init(width: proposal.width ?? 12, height: proposal.height ?? 7)
+    }
+
+    func placeSubviews(in size: WidgetSize, subviews: [LayoutSubview]) -> [LayoutPlacement] {
+        guard size.width >= max(2, minimumWidth), size.height >= 2 else { return [] }
+        return [.init(index: 0, x: 1, y: 1, size: .init(width: size.width - 2, height: size.height - 2))]
+    }
+}
+
+private struct EdgeMarker: CustomWidget {
+    let id: String? = nil
+
+    func draw(in canvas: inout Canvas, context: WidgetDrawContext) {
+        canvas.write("~", x: 0, y: 0, style: context.style)
     }
 }
 

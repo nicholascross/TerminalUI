@@ -5,4 +5,13 @@ public enum LayoutSize: Equatable, Sendable {
     case fit(maximum: Int)
     case fixed(Int)
     case fill(weight: Int = 1)
+
+    package var preference: LayoutPreference {
+        switch self {
+        case .content: .content
+        case let .fixed(value): .fixed(value)
+        case let .fit(maximum): .fit(maximum: maximum)
+        case let .fill(weight): .flexible(weight: weight)
+        }
+    }
 }

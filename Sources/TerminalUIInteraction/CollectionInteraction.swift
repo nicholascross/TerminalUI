@@ -9,19 +9,19 @@ package struct CollectionInteraction {
     }
 
     package func handle(_ key: KeyEvent, control: Element) -> UIEventResult {
-        let id: String, ids: [String], selection: String?, stateID: String, listRows: [ListRow]?
+        let id: String, ids: [String], selection: String?, stateID: WidgetStateKey, listRows: [ListRow]?
         let isMultiSelect = control.multiSelection != nil
         switch control.kind {
         case let .list(value, rows, selected):
             id = value
             ids = rows.map(\.id)
-            stateID = "list:" + value
+            stateID = WidgetStateKey(.list, value)
             listRows = rows
             selection = isMultiSelect ? states[stateID].listCursor : selected
         case let .table(value, _, rows, selected, _):
             id = value
             ids = rows.map(\.id)
-            stateID = "table:" + value
+            stateID = WidgetStateKey(.table, value)
             listRows = nil
             selection = selected
         default: return .rebuild(action: .unhandledKey(key))

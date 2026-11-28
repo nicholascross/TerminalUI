@@ -87,6 +87,46 @@ struct ViewportRenderingTests {
         #expect(engine.handle(.enter, in: view) == .activated("target"))
     }
 
+    @Test func `nested reveal uses the same placement for drawing and pointer input`() {
+        let probe = RevealProbe()
+        let target = Element.button("target", id: "target").padding(.init(top: 1, leading: 2))
+        let inner = Element.scrollView(id: "inner", content: .layout(RevealLayout(probe: probe), children: [
+            .custom(RevealWidget(probe: probe)), target,
+        ]), showsScrollbar: true).height(.fixed(3))
+        let view = Element.scrollView(id: "outer", content: .column([
+            .paragraph("a\nb\nc\nd\ne"), inner, .text("tail"),
+        ]), showsScrollbar: true)
+        let engine = UIEngine()
+        _ = engine.render(view, width: 15, height: 4)
+        probe.placements = 0
+        probe.draws = 0
+
+        #expect(engine.focus("target", in: view))
+        let lines = engine.render(view, width: 15, height: 4)
+        #expect(lines[1].hasPrefix("probe"))
+        #expect(lines[3].hasPrefix("  >[target]"))
+        #expect(probe.placements == 1)
+        #expect(probe.draws == 1)
+        _ = engine.handleMouseEvent(.init(.press, column: 3, row: 3))
+        _ = engine.repaintGrid(width: 15, height: 4)
+        #expect(engine.handleMouseEvent(.init(.release, column: 3, row: 3)).action == .activated("target"))
+    }
+
+    @Test func `only structural strokes join a panel outline after a scroll repaint`() {
+        let engine = UIEngine()
+        let view = Element.panel(title: "Lines", content: .scrollView(id: "scroll", content: .column([
+            .divider(), .text("────────"), .divider(), .text("last"),
+        ])))
+
+        let initial = engine.render(view, width: 10, height: 4)
+        #expect(initial[1] == "├────────┤")
+        #expect(initial[2] == "│────────│")
+        #expect(engine.handleEvent(.down, in: view) == .repaint)
+        let scrolled = engine.repaintGrid(width: 10, height: 4).lines
+        #expect(scrolled[1] == "│────────│")
+        #expect(scrolled[2] == "├────────┤")
+    }
+
     @Test func `cached wrapping tracks text width and theme changes`() {
         let engine = UIEngine()
         for (text, width) in [("one two 界 three", 8), ("changed\n🙂 five", 8), ("changed\n🙂 five", 4), ("one two 界 three", 12)] {
@@ -98,5 +138,36 @@ struct ViewportRenderingTests {
         engine.theme = theme
         let view = Element.scrollView(id: "history", content: .paragraph("one two 界 three").role(.warning))
         #expect(engine.renderGrid(view, width: 12, height: 4) == UIEngine(theme: theme).renderGrid(view, width: 12, height: 4))
+    }
+}
+
+private final class RevealProbe {
+    var placements = 0
+    var draws = 0
+}
+
+private struct RevealLayout: ElementLayout {
+    let probe: RevealProbe
+
+    func sizeThatFits(_ proposal: LayoutProposal, subviews: [LayoutSubview]) -> WidgetSize {
+        WidgetSize(width: proposal.width ?? 10, height: 5)
+    }
+
+    func placeSubviews(in size: WidgetSize, subviews: [LayoutSubview]) -> [LayoutPlacement] {
+        probe.placements += 1
+        return [
+            LayoutPlacement(index: 0, x: 0, y: 2, size: WidgetSize(width: size.width, height: 1)),
+            LayoutPlacement(index: 1, x: 0, y: 3, size: WidgetSize(width: size.width, height: 2)),
+        ]
+    }
+}
+
+private struct RevealWidget: CustomWidget {
+    let probe: RevealProbe
+    var id: String? { nil }
+
+    func draw(in canvas: inout Canvas, context: WidgetDrawContext) {
+        probe.draws += 1
+        canvas.write("probe", x: 0, y: 0)
     }
 }

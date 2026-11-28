@@ -5,12 +5,11 @@ import Testing
 struct CompactDialogRenderingTests {
     @Test func `compact dialog dims wide workspace glyphs while focus changes resend only dialog content`() throws {
         let workspace = Element.text("界 workspace")
-        var dialog = Element.dialog(
+        let dialog = Element.dialog(
             id: "notice", title: "Notice",
             content: .column([
                 .button("First", id: "first"), .button("Second", id: "second"),
-            ]))
-        dialog.isCompactDialog = true
+            ]), compact: true)
         let root = workspace.overlay(dialog)
         let engine = UIEngine(theme: .light)
         let first = engine.renderGrid(root, width: 40, height: 12)
@@ -33,8 +32,7 @@ struct CompactDialogRenderingTests {
     }
 
     @Test func `terminal default backdrops only change style when faint is enabled`() {
-        var dialog = Element.dialog(id: "notice", title: "Notice", content: .button("OK", id: "ok"))
-        dialog.isCompactDialog = true
+        let dialog = Element.dialog(id: "notice", title: "Notice", content: .button("OK", id: "ok"), compact: true)
         let root = Element.text("Workspace").overlay(dialog)
         let enabled = UIEngine(textSelectionEnabled: false, backdropFaintEnabled: true)
         let disabled = UIEngine(textSelectionEnabled: false, backdropFaintEnabled: false)

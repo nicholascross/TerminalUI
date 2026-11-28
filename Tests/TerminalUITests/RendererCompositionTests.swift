@@ -16,13 +16,15 @@ struct RendererCompositionTests {
         let layouts = NodeTextLayouts(cache: cache)
         let metrics = TextMetrics()
         let measurement = LayoutMeasurer(textLayouts: layouts, metrics: metrics)
-        let allocation = LayoutAllocator(measurement: measurement, metrics: metrics)
-        let painters = BuiltInPainters(field: FieldPainter(states: states, coordinates: coordinates),
-                                       list: ListPainter(states: states, textLayouts: cache, metrics: metrics),
-                                       table: TablePainter(states: states, allocation: allocation, metrics: metrics),
-                                       custom: CustomWidgetPainter())
+        let painters = BuiltInPainters(
+            text: TextPainter(layouts: layouts, metrics: metrics),
+            field: FieldPainter(coordinates: coordinates),
+            list: ListPainter(textLayouts: cache, metrics: metrics),
+            table: TablePainter(metrics: metrics),
+            custom: CustomWidgetPainter(),
+        )
         let renderer = FrameRenderer(states: states, tree: tree, textLayouts: layouts, metrics: metrics,
-                                     measurement: measurement, allocation: allocation, painters: painters)
+                                     measurement: measurement, painters: painters)
         let pointer = PointerRouter(states: states, focus: focus, tree: tree, coordinates: coordinates)
         let root = Element.button("Open", id: "open")
         focus.synchronize(root)

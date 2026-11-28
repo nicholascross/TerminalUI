@@ -33,9 +33,15 @@ The declarative and engine APIs share implementation targets without depending o
 
 View composition retains structural identity through conditionals and keyed collections. The component runtime stores local state, records dependencies and schedules affected views. Resolved elements carry revision boundaries so unchanged subtrees can be reused.
 
-`UIEngine` coordinates rendering and interaction. `FrameRenderer` owns the retained tree, clipping, geometry and repaint boundaries. `KeyboardRouter` and `PointerRouter` dispatch input using shared `FocusManager` and `WidgetStateStore` services. Application text and selection remain separate from caret and viewport mechanics.
+`UIEngine` coordinates rendering and interaction. `FrameRenderer` retains the layout tree and canvas and schedules full, subtree and selection repaints. `KeyboardRouter` and `PointerRouter` dispatch input using shared `FocusManager` and `WidgetStateStore` services. Pointer routing borrows the current placement and hit regions for one event. Built-in viewport scrolling can repaint without rebuilding the application view.
 
-Pointer routing uses geometry from the current frame. Geometry expires when rendering changes it; a router borrows it for one event. Built-in viewport scrolling can repaint without rebuilding the application view, while focus changes, application actions and resizing rebuild as needed.
+Containers describe child layout, decoration and input scope independently. Raw rows and columns, negotiated stacks and custom strategies measure real children through `LayoutSubview` and assign them `LayoutPlacement` rectangles. Raw stacks use width-based measurement and retain their space allocation order. Negotiated layouts accept a proposal on both axes. When a layout supports resizing, its placement plan also supplies the allocation used by drag capture.
+
+`FramePlacement` assigns rectangles in parent content coordinates. A `ScrollView` uses the same fill placement as a component boundary and adds a viewport over it. Focus and explicit reveal resolve descendant bounds from the child placements, applying nested viewport offsets from the inside out. The frame caches the plans used for reveal and reuses them for drawing. `FramePainter` applies translations and clips as it draws and publishes those bounds for pointer routing. Scroll views and overlays repaint as a unit so their cells, clips and hit regions stay together.
+
+A compact dialog supplies a layer fitting policy, alignment and a backdrop effect. Overlay placement and painting apply those settings. Outlines can join explicitly drawn horizontal strokes that span their interior. Compositing carries stroke and selection metadata with the cells of a clipped surface.
+
+Text leaves share a source representation for intrinsic sizing, painting and selection. Paint maps visible cells to byte ranges, and selection can persist across a rebuild when the source bytes are stable. Fields, editors and collections still use built-in measurement and interaction paths for their caret, selection and viewport state. Framed containers retain dedicated heading, tab and resize-handle policies.
 
 `TerminalHost` coordinates the engine, decoder, terminal session and update wakeups. It processes pending state changes before dispatching subsequent input. Terminal session ownership is process-wide because terminal attributes and signal handlers are shared resources.
 

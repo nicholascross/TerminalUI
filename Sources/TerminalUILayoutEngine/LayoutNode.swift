@@ -5,7 +5,7 @@ import TerminalUIText
 /// Custom widgets are measured anew when the tree is rebuilt because their state and theme can affect size.
 package final class LayoutNode {
     package var panelHeader: LayoutNode? {
-        if case .panel(_, _, .some) = element.kind { return children.first }
+        if element.container?.header != nil { return children.first }
         return nil
     }
     package private(set) var element: Element
@@ -113,17 +113,10 @@ package final class LayoutNode {
     /// Repaint enclosing scroll views and overlays together so clipping and compositing stay intact.
     package func repaintPath(toScroll id: String) -> [LayoutNode]? {
         guard element.isVisible else { return nil }
-        switch element.kind {
-        case let .scroll(value, _), let .field(value, _, _, _), let .list(value, _, _), let .table(value, _, _, _, _):
-            if value == id { return [self] }
-        default: break
-        }
+        if element.viewportID == id { return [self] }
         for child in children {
             guard let path = child.repaintPath(toScroll: id) else { continue }
-            switch element.kind {
-            case .scroll, .overlay: return [self]
-            default: return [self] + path
-            }
+            return element.container?.repaintAsUnit == true ? [self] : [self] + path
         }
         return nil
     }
@@ -136,14 +129,8 @@ package final class LayoutNode {
               element.panelResize == next.panelResize,
               element.hasExplicitWidth == next.hasExplicitWidth, element.hasExplicitHeight == next.hasExplicitHeight else { return false }
         switch (element.kind, next.kind) {
-        case let (.text(old), .text(new)): return old == new
-        case let (.paragraph(old), .paragraph(new)):
-            return element.wrapsParagraph == next.wrapsParagraph && old.utf8.elementsEqual(new.utf8)
-        case let (.styledParagraph(old), .styledParagraph(new)):
-            return element.wrapsParagraph == next.wrapsParagraph
-                && old.count == new.count && zip(old, new).allSatisfy { $0.text.utf8.elementsEqual($1.text.utf8) }
-        case let (.column(old, _), .column(new, _)), let (.row(old, _), .row(new, _)):
-            return old == new
+        case let (.text(old), .text(new)):
+            return element.wrapsParagraph == next.wrapsParagraph && old.hasSameLayout(as: new)
         case let (.button(old, _), .button(new, _)): return old == new
         case let (.field(_, old, oldPlaceholder, oldMultiline), .field(_, new, newPlaceholder, newMultiline)):
             return old == new && oldPlaceholder == newPlaceholder && oldMultiline == newMultiline
@@ -154,9 +141,18 @@ package final class LayoutNode {
         case let (.table(_, _, old, _, oldBorder), .table(_, _, new, _, newBorder)):
             return old.count == new.count && oldBorder == newBorder
         case (.boundary, .boundary): return true
-        case (.scroll, .scroll): return element.showsScrollbar == next.showsScrollbar
-        case (.panel, .panel), (.dialog, .dialog), (.overlay, .overlay), (.spacer, .spacer), (.divider, .divider):
-            return true
+        case let (.container(old), .container(new)):
+            guard old.viewport?.showsScrollbar == new.viewport?.showsScrollbar else { return false }
+            switch (old.layout, new.layout) {
+            case (.fill, .fill): return true
+            case let (.stack(oldAxis, oldSpacing), .stack(newAxis, newSpacing)):
+                return oldAxis == newAxis && oldSpacing == newSpacing
+            case let (.frame(oldTitle), .frame(newTitle)):
+                return oldTitle == newTitle || old.header == nil && new.header == nil
+            case (.overlay, .overlay): return true
+            default: return false
+            }
+        case (.spacer, .spacer), (.divider, .divider): return true
         default: return false
         }
     }

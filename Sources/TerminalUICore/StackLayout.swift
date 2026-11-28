@@ -114,13 +114,7 @@ public struct StackLayout: ElementLayout {
         let crossAvailable = offeredCross ?? cross
         var offset = 0
         let placements = subviews.indices.map { index in
-            let free = max(0, crossAvailable - crossSizes[index])
-            let crossOffset: Int
-            switch alignment {
-            case .leading: crossOffset = 0
-            case .center: crossOffset = free / 2
-            case .trailing: crossOffset = free
-            }
+            let crossOffset = Alignment.offset(alignment, in: crossAvailable - crossSizes[index])
             let placement = LayoutPlacement(
                 index: index, x: vertical ? crossOffset : offset,
                 y: vertical ? offset : crossOffset,
@@ -189,5 +183,17 @@ public struct StackLayout: ElementLayout {
     private static func weight(_ policy: LayoutPreference) -> Int {
         if case .flexible(_, _, let value) = policy { return max(1, min(4096, value)) }
         return 1
+    }
+}
+
+extension StackLayout: ResizableElementLayout {
+    package var resizeAxis: Axis { axis }
+
+    package func planResize(
+        _ proposal: LayoutProposal, subviews: [LayoutSubview], alignment: Alignment?,
+        panels: [Int: StackPanelResize], previous: StackResizeAllocation?,
+    ) -> (size: WidgetSize, placements: [LayoutPlacement], resize: StackResizeAllocation?) {
+        let layout = StackLayout(axis: axis, spacing: spacing, alignment: alignment ?? self.alignment)
+        return layout.plan(proposal, subviews: subviews, panels: panels, previousResize: previous)
     }
 }

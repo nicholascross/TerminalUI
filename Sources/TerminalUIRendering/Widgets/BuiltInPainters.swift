@@ -1,5 +1,8 @@
-/// The built-in control painters share the injected state and layout services.
+/// Drawing implementations for leaf elements.
 struct BuiltInPainters {
+    let text: TextPainter
+    let button = ButtonPainter()
+    let divider = DividerPainter()
     let field: FieldPainter
     let list: ListPainter
     let table: TablePainter

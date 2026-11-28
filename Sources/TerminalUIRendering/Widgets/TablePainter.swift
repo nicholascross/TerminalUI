@@ -4,12 +4,22 @@ import TerminalUILayoutEngine
 import TerminalUIText
 
 struct TablePainter {
-    let states: WidgetStateStore
-    let allocation: LayoutAllocator
+    struct Content {
+        let id: String
+        let columns: [TableColumn]
+        let rows: [TableRow]
+        let selection: String?
+        let bordered: Bool
+
+        var stateKey: WidgetStateKey { WidgetStateKey(.table, id) }
+    }
+
     let metrics: TextMetrics
 
-    func draw(node: LayoutNode, context: ElementPaintContext, canvas: inout Canvas) {
-        guard case let .table(id, columns, rows, selected, bordered) = context.element.kind else { return }
+    func draw(
+        _ content: Content, node: LayoutNode, context: ElementPaintContext, state: inout WidgetState, canvas: inout Canvas,
+    ) {
+        let columns = content.columns, rows = content.rows, selected = content.selection, bordered = content.bordered
         let element = context.element
         let focusedID = context.focusedID
         let originX = context.originX
@@ -21,17 +31,16 @@ struct TablePainter {
         func resolved(_ role: TextRole, state: TextRole? = nil) -> TextStyle {
             context.resolved(role, state: state)
         }
-        let stateID = "table:" + id
         let rowHeight = max(0, contentHeight - (bordered ? 4 : 1))
-        states[stateID].viewport.height = rowHeight
-        states[stateID].viewport.limit = rowHeight > 0 ? max(0, rows.count - rowHeight) : 0
-        var offset = min(max(0, states[stateID].viewport.offset ?? 0), states[stateID].viewport.limit ?? 0)
-        if !manuallyScrolled.contains(stateID), rowHeight > 0, let index = rows.firstIndex(where: { $0.id == selected }) {
+        state.viewport.height = rowHeight
+        state.viewport.limit = rowHeight > 0 ? max(0, rows.count - rowHeight) : 0
+        var offset = min(max(0, state.viewport.offset ?? 0), state.viewport.limit ?? 0)
+        if !manuallyScrolled.contains(content.stateKey), rowHeight > 0, let index = rows.firstIndex(where: { $0.id == selected }) {
             if index < offset { offset = index }
             if index >= offset + rowHeight { offset = index - rowHeight + 1 }
         }
-        states[stateID].viewport.offset = offset
-        let widths = allocation.tableWidths(columns, available: max(0, contentWidth - (bordered ? 4 : 2)))
+        state.viewport.offset = offset
+        let widths = columnWidths(columns, available: max(0, contentWidth - (bordered ? 4 : 2)))
         let left = bordered ? 1 : 0
         let headerRow = bordered ? 1 : 0
         let firstRow = bordered ? 3 : 1
@@ -50,7 +59,7 @@ struct TablePainter {
         if !bordered || contentHeight > 2 {
             drawCells(columns.map(\.title), row: headerRow, style: resolved(.heading))
         }
-        let focused = focusedID == id
+        let focused = focusedID == content.id
         let hasSelection = rows.contains { $0.id == selected }
         if rows.isEmpty, focused, rowHeight > 0 {
             canvas.write("> (empty)", x: originX + left, y: originY + firstRow,
@@ -89,7 +98,8 @@ struct TablePainter {
             guard row < contentHeight else { return }
             write(left, row, style: borderStyle)
             if contentWidth > 2 {
-                write(String(repeating: theme.borders.horizontal, count: contentWidth - 2), row, 1, style: borderStyle)
+                let columns = (context.originX + 1) ..< (context.originX + contentWidth - 1)
+                canvas.drawHorizontalStroke(theme.borders.horizontal, columns: columns, row: context.originY + row, style: borderStyle)
             }
             if contentWidth > 1 { write(right, row, contentWidth - 1, style: borderStyle) }
             var position = 3
@@ -112,5 +122,28 @@ struct TablePainter {
             }
             position += 1
         }
+    }
+
+    private func columnWidths(_ columns: [TableColumn], available: Int) -> [Int] {
+        var remaining = max(0, available - min(available, max(0, columns.count - 1)))
+        var widths = Array(repeating: 0, count: columns.count)
+        var flexible: [(Int, Int)] = []
+        for (index, column) in columns.enumerated() {
+            switch column.width {
+            case let .fixed(value):
+                widths[index] = min(remaining, max(0, value)); remaining -= widths[index]
+            case .content:
+                widths[index] = min(remaining, metrics.cellLength(column.title)); remaining -= widths[index]
+            case let .fit(maximum):
+                widths[index] = min(remaining, max(0, min(maximum, metrics.cellLength(column.title)))); remaining -= widths[index]
+            case let .fill(weight): flexible.append((index, max(1, min(4096, weight))))
+            }
+        }
+        var total = flexible.reduce(0) { $0 + $1.1 }
+        for (index, weight) in flexible {
+            let width = remaining * weight / total
+            widths[index] = width; remaining -= width; total -= weight
+        }
+        return widths
     }
 }

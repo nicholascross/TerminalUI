@@ -1,3 +1,5 @@
+import Foundation
+
 // Coordinates conventionally use x and y.
 // swiftlint:disable identifier_name
 /// A clipped drawing surface. Text is always sanitized before entering the grid.
@@ -10,6 +12,7 @@ public struct Canvas {
     private let rowOffset: Int
     /// Indexed by grid-local row and column, like the cells in the backing grid.
     package private(set) var selectableCells: [Int: [Int: SelectableCell]] = [:]
+    private var horizontalStrokes: [Int: IndexSet] = [:]
     package var visibleRows: Range<Int> { rowOffset..<(rowOffset + grid.height) }
 
     public init(width: Int, height: Int) {
@@ -43,15 +46,61 @@ public struct Canvas {
 
     package func cell(atX column: Int, y row: Int) -> Cell? { grid[column, row - rowOffset] }
 
+    /// Draws a single-cell stroke that can join another outline at either end.
+    package mutating func drawHorizontalStroke(_ glyph: String, columns: Range<Int>, row: Int, style: TextStyle) {
+        guard visibleRows.contains(row) else { return }
+        let visible = columns.clamped(to: 0 ..< width)
+        guard !visible.isEmpty else { return }
+        write(String(repeating: glyph, count: visible.count), x: visible.lowerBound, y: row, style: style)
+        horizontalStrokes[row - rowOffset, default: []].insert(integersIn: visible)
+    }
+
+    package func hasHorizontalStroke(columns: Range<Int>, row: Int) -> Bool {
+        horizontalStrokes[row - rowOffset]?.contains(integersIn: columns) == true
+    }
+
+    /// Composites the visible rows of a surface, including cell metadata.
+    package mutating func composite(_ source: Self, x: Int, y: Int, fallbackBackground: TextStyle.Color? = nil) {
+        let columns = (x ..< x + source.grid.width).clamped(to: 0 ..< width)
+        guard !columns.isEmpty else { return }
+        let sourceColumns = (columns.lowerBound - x) ..< (columns.upperBound - x)
+        for row in 0 ..< source.grid.height where visibleRows.contains(y + row) {
+            let destination = y + row - rowOffset
+            eraseFootprint(x: columns.lowerBound, y: destination)
+            eraseFootprint(x: columns.upperBound - 1, y: destination)
+            grid.copyRow(from: source.grid, row: row, columns: sourceColumns, to: columns.lowerBound, row: destination,
+                         fallbackBackground: fallbackBackground)
+            eraseStrokes(columns, row: destination)
+            eraseSelection(columns, row: destination)
+            if let selection = source.selectableCells[row] {
+                for (column, cell) in selection where sourceColumns.contains(column) {
+                    selectableCells[destination, default: [:]][x + column] = cell
+                }
+            }
+            guard let strokes = source.horizontalStrokes[row] else { continue }
+            for span in strokes.rangeView {
+                let visible = ((x + span.lowerBound) ..< (x + span.upperBound)).clamped(to: columns)
+                if !visible.isEmpty {
+                    horizontalStrokes[destination, default: []].insert(integersIn: visible)
+                }
+            }
+        }
+    }
+
     /// Draw on one row. A wide glyph crossing the clip boundary becomes a replacement cell.
     public mutating func write(_ text: String, x: Int, y: Int, style: TextStyle = TextStyle(),
                                clipWidth: Int? = nil) {
         write(text, x: x, y: y, style: style, clipWidth: clipWidth, selection: nil)
     }
 
-    package enum SelectionSource {
-        case mapped(ObjectIdentifier, TextSourceMap)
-        case cell(SelectableCell)
+    package struct SelectionSource {
+        let owner: ObjectIdentifier
+        let map: TextSourceMap
+
+        package init(owner: ObjectIdentifier, map: TextSourceMap) {
+            self.owner = owner
+            self.map = map
+        }
     }
 
     package mutating func write(_ text: String, x: Int, y: Int, style: TextStyle,
@@ -60,16 +109,12 @@ public struct Canvas {
         let y = y - rowOffset
         let limit = min(width, max(0, clipWidth.map { x.addingReportingOverflow($0).overflow ? width : x + $0 } ?? width))
         var column = x
-        var spans: ArraySlice<TextSourceMap.Span> = []
+        var spans = selection?.map.spans[...] ?? []
         var byteOffset = 0
-        if case let .mapped(_, map) = selection { spans = map.spans[...] }
         for char in text {
             guard column < limit else { break }
-            let source: SelectableCell?
-            switch selection {
-            case nil: source = nil
-            case let .cell(cell): source = cell
-            case let .mapped(owner, _):
+            var source: SelectableCell?
+            if let selection {
                 let end = byteOffset + char.utf8.count
                 var range: Range<Int>?
                 while let span = spans.first, span.drawn.lowerBound < end {
@@ -78,7 +123,7 @@ public struct Canvas {
                     if span.drawn.upperBound > end { break }
                     spans.removeFirst()
                 }
-                source = range.map { SelectableCell(owner: owner, source: $0) }
+                source = range.map { SelectableCell(owner: selection.owner, source: $0) }
                 byteOffset = end
             }
             let safe: Character = CellWidth.isSafe(char) && CellWidth.width(of: char) > 0 ? char : "�"
@@ -139,10 +184,8 @@ public struct Canvas {
             eraseFootprint(x: startX, y: localRow)
             eraseFootprint(x: endX - 1, y: localRow)
             grid.fill(startX..<endX, row: localRow, style: style)
-            if selectableCells[localRow] != nil {
-                for column in startX..<endX { selectableCells[localRow]?[column] = nil }
-                if selectableCells[localRow]?.isEmpty == true { selectableCells[localRow] = nil }
-            }
+            eraseStrokes(startX ..< endX, row: localRow)
+            eraseSelection(startX ..< endX, row: localRow)
         }
     }
 
@@ -165,6 +208,19 @@ public struct Canvas {
         }
         grid.put(.blank, x: x, y: y)
         selectableCells[y]?[x] = nil
+        if !horizontalStrokes.isEmpty { eraseStrokes(x ..< x + 1, row: y) }
+    }
+
+    private mutating func eraseStrokes(_ columns: Range<Int>, row: Int) {
+        guard horizontalStrokes[row] != nil else { return }
+        horizontalStrokes[row]?.remove(integersIn: columns)
+        if horizontalStrokes[row]?.isEmpty == true { horizontalStrokes[row] = nil }
+    }
+
+    private mutating func eraseSelection(_ columns: Range<Int>, row: Int) {
+        guard selectableCells[row] != nil else { return }
+        for column in columns { selectableCells[row]?[column] = nil }
+        if selectableCells[row]?.isEmpty == true { selectableCells[row] = nil }
     }
 }
 

@@ -81,6 +81,7 @@ let package = Package(
             name: "TerminalUITests",
             dependencies: [
                 "TerminalUIEngine",
+                "TerminalUICore",
                 "TerminalUIText",
                 "TerminalUILayoutEngine",
                 "TerminalUIInteraction",
@@ -90,7 +91,7 @@ let package = Package(
             ],
         ),
         .testTarget(name: "TerminalUIInputTests", dependencies: ["TerminalUICore", "TerminalUIInput"]),
-        .testTarget(name: "TerminalUIInteractionTests", dependencies: ["TerminalUIInteraction"]),
+        .testTarget(name: "TerminalUIInteractionTests", dependencies: ["TerminalUICore", "TerminalUIInteraction"]),
         .testTarget(name: "TerminalUIRuntimeTests", dependencies: ["TerminalUICore", "TerminalUIRendering", "TerminalUIRuntime"]),
         .testTarget(name: "TerminalUICompatibilityTests", dependencies: ["TerminalUIEngine"]),
         .testTarget(name: "TerminalUIChromaTests", dependencies: ["TerminalUIChroma", "TerminalUIEngine"]),

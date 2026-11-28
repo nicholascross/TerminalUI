@@ -1,6 +1,10 @@
 /// A conservative display-column policy for common modern terminal emulators.
 /// Ambiguous-width characters use one cell. Actual emoji widths vary by terminal.
 public enum CellWidth {
+    package static func length(of text: String) -> Int {
+        text.prefix(4096).reduce(0) { min(4096, $0 + max(1, width(of: $1))) }
+    }
+
     public static func width(of character: Character) -> Int {
         if character.asciiValue != nil { return 1 }
         let scalars = character.unicodeScalars
