@@ -37,6 +37,12 @@ Preserve significant design rationale and non-obvious correctness requirements. 
 
 ### Maintenance and review
 
-- When changing the implementation, identify affected documentation and revise the relevant explanations in place. Remove obsolete statements and qualifications, consolidate overlap and keep terminology consistent across documents and source code.
+Before making significant implementation changes, consult the relevant architecture documentation and identify the existing responsibilities, contracts and invariants affected by the change.
+
+If the proposed implementation conflicts with the documented architecture, investigate whether the implementation, documentation or architectural design needs to change. Do not silently bypass an established contract or rewrite the documentation merely to legitimise a workaround.
+
+After implementation, update affected documentation to describe the resulting system.
+
+- Revise the relevant explanations in place. Remove obsolete statements and qualifications, consolidate overlap and keep terminology consistent across documents and source code.
 - Use existing documents where the information fits. Use Git history for development details with no continuing documentation value.
 - Review documentation as engineering work. Verify claims, examples and references. Check that each explanation belongs in the document, introduces concepts in a logical order, preserves technical distinctions and makes sense without knowledge of the development history. Remove any remaining duplication or unnecessary detail.
