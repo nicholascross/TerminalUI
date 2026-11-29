@@ -23,6 +23,8 @@ package final class ComponentApplication: TerminalPresentationSource {
         runtime.revision
     }
 
+    package var tracksFocusDependencies: Bool { legacy == nil }
+
     package var metrics: ComponentMetrics {
         runtime.metrics
     }

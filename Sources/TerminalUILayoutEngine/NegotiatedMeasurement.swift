@@ -23,12 +23,18 @@ package extension LayoutMeasurer {
     }
 
     func measure(_ node: LayoutNode, proposal: LayoutProposal, theme: Theme) -> WidgetSize {
+        node.statistics.metrics.measurementLookups += 1
         if let cached = node.measurement(for: proposal) { return cached }
         node.statistics.metrics.measurements += 1
         let element = node.element
         guard element.isVisible else { return WidgetSize(width: 0, height: 0) }
         let widthPreference = preference(of: node, vertical: false, theme: theme)
         let heightPreference = preference(of: node, vertical: true, theme: theme)
+        if case let .fixed(width) = widthPreference, case let .fixed(height) = heightPreference {
+            let size = WidgetSize(width: constrained(width, by: widthPreference), height: constrained(height, by: heightPreference))
+            node.remember(size, for: proposal)
+            return size
+        }
         // A child's own width constraint must affect wrapping before its height is measured.
         let offeredWidth = offered(proposal.width, preference: widthPreference)
         let offeredHeight = offered(proposal.height, preference: heightPreference)
@@ -59,6 +65,9 @@ package extension LayoutMeasurer {
         guard let viewport = container.viewport else {
             return measureContent(container.layout, in: node, proposal: proposal, theme: theme)
         }
+        if let width = proposal.width, let height = proposal.height {
+            return WidgetSize(width: width, height: height)
+        }
         let gutter = viewport.gutterWidth(for: proposal.width)
         let contentProposal = LayoutProposal(width: proposal.width.map { $0 - gutter })
         let content: WidgetSize
@@ -78,7 +87,9 @@ package extension LayoutMeasurer {
         case .fill:
             return node.children.first.map { measure($0, proposal: proposal, theme: theme) }
         case .custom:
-            return childLayout(layout, of: node, theme: theme, negotiatedOnly: true)?.sizeThatFits(proposal)
+            guard let layout = childLayout(layout, of: node, theme: theme, negotiatedOnly: true) else { return nil }
+            node.statistics.metrics.aggregateMeasurements += 1
+            return layout.sizeThatFits(proposal)
         case .overlay:
             return nil
         }

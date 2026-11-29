@@ -30,7 +30,9 @@ The declarative and engine APIs share implementation targets without depending o
 
 ## Runtime responsibilities
 
-View composition retains structural identity through conditionals and keyed collections. The component runtime stores local state, records dependencies and schedules affected views. Resolved elements carry revision boundaries so unchanged subtrees can be reused. The terminal host and the raw engine consume resolved element declarations.
+View composition retains structural identity through conditionals and keyed collections. Identity owns the mount, state cells and scoped action addresses. Observed state, terminal size, focus values and shortcut hints invalidate the bodies that read them. At resolution the runtime follows the ancestry of dirty mounts and visits the affected children in declaration order. The host and raw engine consume the resulting element declarations.
+
+An `EquatableTerminalView` can retain its resolved body when a parent supplies equivalent inputs. The comparison covers body inputs and the behavior of captured callbacks and bindings. Mounted dependency reads and independently dirty descendants still resolve through their existing subscriptions. A new envelope can change sizing, styling or focus observers while leaving the resolved content revision intact. The engine reconciles that envelope and can skip its body. Ordinary views are evaluated with fresh inputs on parent reevaluation. Deferred transforms are opaque and require reevaluation, as does an explicit root invalidation. [Component authoring contract](../Sources/TerminalUI/TerminalView.swift), [Mounted resolution](../Sources/TerminalUIComponentRuntime/ComponentRuntime.swift)
 
 ### Scene ownership and input
 
@@ -48,6 +50,8 @@ Text selection keeps a logical range within one source. A leaf supplies a readab
 
 Child hosts arrange real elements through `ElementLayout`, synchronous subview measurements, and ordered assignments. Raw stacks retain width-based child sizing. Negotiated layouts accept offers on both axes. A `ContainerDecoration` uses local drawing behind or after the children. Outline draws its title behind the child header and joins visible horizontal strokes in the foreground. A focus delegate can represent a child group and receive fallback keys. Viewports, layer fitting, input scope, and resize negotiation build on child relationships. They leave ownership of each child’s state and input with that child. [Layout contract](../Sources/TerminalUICore/ElementLayout.swift), [Local decoration](../Sources/TerminalUICore/ContainerDecoration.swift), [Outline](../Sources/TerminalUICore/Widgets/Outline.swift)
 
+Layouts can supply separate equality keys for measurement and placement. A measurement key covers intrinsic sizing and preferences for equivalent subview inputs. A placement key covers allocation policy for equivalent subviews and bounds. A missing key makes that operation conservative when the declaration is replaced. Stack spacing affects both operations, and cross-axis alignment affects placement. Decorations can promise equivalent drawing for an equal paint key. [Layout contract](../Sources/TerminalUICore/ElementLayout.swift), [Decoration contract](../Sources/TerminalUICore/ContainerDecoration.swift)
+
 ### Participation and reveal
 
 A hidden declaration is excluded by the author. An omitted or zero-content-sized branch is excluded by its current allocation, including for focus, shortcuts and modal authority. A positive-sized participating branch may be clipped and still be eligible for focus and reveal. Participation preserves declaration slots and order. Overlapping pointer targets use composition order. Nested viewports resolve reveal from the inside out and respect manual scrolling.
@@ -56,11 +60,17 @@ Child allocations retain a spatial query in content coordinates. A placement who
 
 When dimensions are known, layout resolves the assignments needed for participation before focus publication or input. It reuses valid plans and resolves clipped branches without drawing them. A focus request before dimensions exist may succeed provisionally. The host waits for a sized, current presentation before notifying focus observers. `ApplicationHarness` uses its default 80 × 24 allocation for focus before the first explicit preview. A collapsed compact dialog message loses its viewport focus while its visible actions remain eligible. The regression tests cover fresh and resized zero-sized branches, omission of a modal, and focus publication after a provisional request. [Participation resolution](../Sources/TerminalUILayoutEngine/LayoutNode.swift), [Host presentation](../Sources/TerminalUIRuntime/TerminalHost.swift), [Foundational contract tests](../Tests/TerminalUITests/FoundationalContractsTests.swift)
 
+Declarations retain sparse child slots for logical queries, reveal, selection, state retention and mounted boundaries. Focus, modal and shortcut queries walk the relevant declaration branches in their original order. The renderer projects allocation omissions onto the installed declaration and reuses that projection while it remains current. Declaration slots preserve delegation and topmost input policy. Reveal follows the matching branches and resolves the actual viewport assignments along the way. Mounted typed focus and observer queries also skip components without focus registrations in their subtrees. [Declaration roles](../Sources/TerminalUICore/Element+Structure.swift), [Navigation queries](../Sources/TerminalUIInteraction/ElementTree.swift), [Reveal traversal](../Sources/TerminalUIRendering/FramePlacement.swift)
+
 ### Incremental resolution and output
 
 `UIEventResult` remains the host-facing choice between repaint and rebuilding or delivering an action. Surface effects also describe measurement invalidation, a viewport request or the start of capture. Interaction returns the event result together with any scene effects. A capture can request remeasurement and an enclosing scroll in the same callback. The renderer retains both damage targets and recomposes at a common ancestor when needed.
 
-A local input refresh can replace a leaf’s hit plan at unchanged bounds without painting an intermediate frame. It reuses that plan for the next composition. Selectable-cell visibility depends on composition, so selection-enabled engines use the composed path. Allocation-dependent damage preserves the previous assignments for comparison while navigation resolves the new ones. The renderer promotes paint to the first ancestor with changed assignments and accounts for overlap, viewports and decoration. Stable subtrees retain their measurements and placement.
+Intrinsic results are retained by width or the full two-axis proposal. Reconciliation clears these results when sizing inputs change. Explicit fixed outer dimensions can stop descendant sizing changes at a boundary. A fill host forwards its own local bounds to the first child, and an overlay measures its base for intrinsic size and consults its top layer for fitting when required. A viewport can use a fully bounded external proposal directly while resolving its content extent separately. Custom policies can consult any subview, so a possibly changed sizing input can still require recomputing a custom ancestor’s aggregate result. Unaffected subviews retain their intrinsic results, and a retained aggregate skips the child queries entirely. [Reconciliation](../Sources/TerminalUILayoutEngine/LayoutNode.swift), [Negotiated measurement](../Sources/TerminalUILayoutEngine/NegotiatedMeasurement.swift)
+
+Local assignments are retained at their resolved content size. A parent can reconsider its allocations and leave a child’s local plan valid when the child receives the same size. Rebuilding a plan with identical child occurrences and local rectangles also retains its spatial index. The renderer compares the current assignments with the previous input publication to find where old cells or geometry can be affected. It promotes damage for overlap, viewports and shared decoration. A moved branch uses its existing internal assignments under the new origin and clip, and publishes its hit geometry in terminal coordinates. [Child allocations](../Sources/TerminalUILayoutEngine/ChildLayout.swift), [Scene damage](../Sources/TerminalUIRendering/FrameRenderer.swift)
+
+The host can handle a focus-only event through dependency notifications when its presentation source tracks focus reads. Focus changes damage the old and new visible controls, their affected decorations and any viewports needed for reveal. A shortcut that leaves focus and declarations unchanged can reuse the composed frame. A local input refresh can replace a leaf’s hit plan at unchanged bounds and reuse that plan for the next composition. Selectable-cell visibility comes from composition, so selection-enabled engines use the composed path. [Input dispatch](../Sources/TerminalUIRendering/UIEngine.swift), [Host dispatch](../Sources/TerminalUIRuntime/TerminalHost.swift)
 
 Placement feedback runs once per repaint. A correction settles the feedback and validates the new capture owner. If correction invalidates the session and cancellation changes placement again, a final pass applies the rollback after termination. That pass cannot deliver another capture notification. The regression test uses capture feedback that causes a layout to omit the owner, then verifies that cancellation restores the original frame. [Engine effects and repaint](../Sources/TerminalUIRendering/UIEngine.swift), [Damage and input-only refresh](../Sources/TerminalUIRendering/FrameRenderer.swift), [Capture correction regression](../Tests/TerminalUITests/FoundationalContractsTests.swift)
 
@@ -108,6 +118,51 @@ Seven alternating process pairs compared HEAD `5202b8f` with the convergence cha
 | Editor wheel | 0.1910 | 0.1829 |
 | Editor caret navigation | 0.2123 | 0.2057 |
 | List wheel, press and release | 2.0457 | 2.0069 |
+
+### RepositoryDemo incremental update workload
+
+An optimized Linux probe compared `4f50962` with the incremental implementation using Swift 6.3.3. It loaded a small Git fixture, supplied generated lines at the model’s output boundary, and kept the existing column of Text declarations. The probe drove real input and focus paths at 120 × 40, checked the resulting focus and visible rows, and sampled a separate width-change workload alternating between 104 and 120 columns. It measured the first preview outside repository loading and used in-memory preview for every operation. Times are the median of three process medians with seven first previews per run or six warm-ups and 24 measured interactions per operation.
+
+| Operation, baseline → incremental (ms) | 100 | 1,000 | 4,000 | 16,000 |
+| --- | ---: | ---: | ---: | ---: |
+| First preview | 8.011 → 7.129 | 43.580 → 32.600 | 171.337 → 121.531 | 747.969 → 515.694 |
+| Keyboard pane switch | 4.224 → 2.547 | 17.730 → 2.581 | 67.474 → 2.564 | 349.070 → 2.599 |
+| Mouse pane switch | 4.956 → 2.216 | 17.154 → 2.289 | 62.531 → 2.219 | 308.080 → 2.269 |
+| Programmatic pane switch | 3.991 → 2.379 | 16.964 → 2.413 | 64.276 → 2.402 | 310.355 → 2.407 |
+| Same-pane shortcut | 1.679 → 0.538 | 2.781 → 0.526 | 6.476 → 0.525 | 38.333 → 0.522 |
+| Wheel scroll | 0.808 → 0.814 | 0.791 → 0.745 | 0.809 → 0.748 | 0.856 → 0.771 |
+| Width change | 3.727 → 2.529 | 16.225 → 3.434 | 62.362 → 6.890 | 299.613 → 28.620 |
+
+The baseline reevaluated the inspector when the browser read a new focus value. It scoped and reconciled every rebuilt row, repeated aggregate layout work even with cached row measurements, and walked passive rows during state and navigation queries. The incremental implementation retains the output view using its String input while the surrounding inspector gets fresh callbacks. Updating placement for a new width still visits the rows and rebuilds the affected index. The repeated width test often hits measurements retained for the alternate width.
+
+Work was counted in separate release runs. Node visits count created and reconciled nodes. Navigation counts include focus, modal, containment, delegation and shortcut queries. Paint counts include repeated ancestor visits when recomposing several damaged paths, with inspector rows shown separately.
+
+| Work at 16,000 rows, baseline → incremental | First preview | Keyboard | Mouse | Programmatic | Same pane | Wheel | Width change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Component body evaluations | 39 → 40 | 18 → 18 | 21 → 18 | 18 → 18 | 0 → 0 | 0 → 0 | 18 → 18 |
+| Inspector row declarations | 32,000 → 16,000 | 16,000 → 0 | 16,000 → 0 | 16,000 → 0 | 0 → 0 | 0 → 0 | 16,000 → 0 |
+| Layout node visits | 32,104 → 16,104 | 16,052 → 51 | 16,052 → 51 | 16,052 → 51 | 0 → 0 | 0 → 0 | 16,052 → 51 |
+| Measurement lookups | 268,413 → 204,257 | 128,212 → 51 | 128,213 → 51 | 128,212 → 51 | 1 → 0 | 1 → 1 | 128,229 → 32,061 |
+| Measurement misses | 108,179 → 108,125 | 79 → 18 | 79 → 18 | 79 → 18 | 0 → 0 | 0 → 0 | 95 → 12 |
+| Aggregate measurements | 81 → 49 | 37 → 4 | 37 → 4 | 37 → 4 | 0 → 0 | 0 → 0 | 42 → 2 |
+| Child allocation builds | 68 → 39 | 36 → 3 | 36 → 3 | 36 → 3 | 0 → 0 | 0 → 0 | 36 → 31 |
+| Spatial index builds | 68 → 37 | 36 → 0 | 36 → 0 | 36 → 0 | 0 → 0 | 0 → 0 | 36 → 30 |
+| Navigation visits | 96,273 → 321 | 192,602 → 506 | 80,184 → 142 | 128,377 → 316 | 128,433 → 366 | 0 → 0 | 64,169 → 145 |
+| State-key visits | 32,104 → 54 | 16,052 → 27 | 16,052 → 27 | 16,052 → 27 | 0 → 0 | 0 → 0 | 16,052 → 27 |
+| Reveal branch visits | 16,052 → 44 | 16,052 → 132 | 16,052 → 132 | 16,052 → 132 | 0 → 0 | 0 → 0 | 16,052 → 44 |
+| Paint node visits | 80 → 81 | 80 → 162 | 160 → 162 | 80 → 162 | 80 → 0 | 43 → 44 | 80 → 81 |
+| Inspector rows painted | 28 → 28 | 28 → 0 | 56 → 0 | 28 → 0 | 28 → 0 | 28 → 28 | 28 → 28 |
+
+For a keyboard pane switch the candidate work counts in the table held at all four row counts. Baseline measurement lookups increased from 1,012 to 8,212, 32,212 and 128,212. The candidate still visits shared ancestors across separate damage paths and conservatively paints rebuilt declarations with opaque drawing behavior.
+
+| Cold peak RSS, median of three fresh processes (KiB) | 100 | 1,000 | 4,000 | 16,000 |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 25,968 | 31,308 | 49,036 | 119,364 |
+| Incremental | 25,808 | 30,772 | 46,420 | 109,720 |
+
+Retention adds mounted lookups and sparse entries for declared roles, plus an output mount in the demo. Placements and indexes are shared by reference with the geometry publication. Peak RSS includes the Swift runtime and Git fixture work. First mount, changed output, and a new allocation for a large layout remain size-dependent. Rebuilding a wide primitive child array can still require copying and reconciling its direct slots. Without a stable component input comparison, the runtime must use the incoming body and captures. A custom layout with potentially changed subview results can still recompute its aggregate because the synchronous layout API permits arbitrary queries to its children.
+
+Regression tests compare incremental and fresh frames, exercise focus-only composition, check independently dirty mounts and fresh callback captures, and cover retained layout through changes in sibling sizing, translation, wrapping, viewport extent, alignment and declaration order. [Component regressions](../Tests/TerminalUIComponentsTests/IncrementalResolutionTests.swift), [Layout regressions](../Tests/TerminalUITests/IncrementalLayoutTests.swift)
 
 ## Application testing
 

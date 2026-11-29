@@ -20,19 +20,27 @@ struct RepositoryInspector: TerminalView {
                         Button("Older").enabled(hasOlder).onActivate { older() }
                     }
                 }
-                ScrollView(id: "output", showsScrollbar: true) {
-                    Column {
-                        for line in output.components(separatedBy: "\n") {
-                            Text(line).role(role(for: line))
-                        }
-                    }
-                }
-                .focusTarget(RepositoryPane.inspector)
-                .shortcutHints("↑/↓ scroll · PgUp/PgDn page · Home/End jump")
-                .id(revision)
-                .height(.fill())
+                RepositoryOutput(output: output)
+                    .id(revision)
+                    .height(.fill())
             }
         }
+    }
+}
+
+private struct RepositoryOutput: EquatableTerminalView, Equatable {
+    let output: String
+
+    var body: some TerminalView {
+        ScrollView(id: "output", showsScrollbar: true) {
+            Column {
+                for line in output.components(separatedBy: "\n") {
+                    Text(line).role(role(for: line))
+                }
+            }
+        }
+        .focusTarget(RepositoryPane.inspector)
+        .shortcutHints("↑/↓ scroll · PgUp/PgDn page · Home/End jump")
     }
 
     private func role(for line: String) -> TextRole {

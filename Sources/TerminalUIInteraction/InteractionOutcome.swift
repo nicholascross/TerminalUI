@@ -5,6 +5,8 @@ package enum InteractionOutcome {
     case unchanged
     case repaint(WidgetStateKey)
     case rebuild(UIAction?)
+    case focusChanged
+    case shortcut(UIAction?)
     case textSelection(copy: String?)
     case resize(apply: () -> Bool, notify: (@MainActor () -> Void)? = nil)
     case invalidateLayout(WidgetStateKey, result: UIEventResult = .repaint)
@@ -14,7 +16,8 @@ package enum InteractionOutcome {
         switch self {
         case .unchanged, .repaint, .textSelection, .resize: .repaint
         case let .invalidateLayout(_, result), let .pointer(_, _, result): result
-        case let .rebuild(action): .rebuild(action: action)
+        case let .rebuild(action), let .shortcut(action): .rebuild(action: action)
+        case .focusChanged: .rebuild(action: nil)
         }
     }
 }

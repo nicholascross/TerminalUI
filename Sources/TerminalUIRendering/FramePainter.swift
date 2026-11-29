@@ -42,7 +42,6 @@ struct FramePainter {
                         style: blankStyle)
         }
         let content = rect.inset(by: element.insets)
-        node.beginPlacement(contentSize: content.size)
         guard content.width > 0, content.height > 0 else {
             node.retireChildGeometry()
             return

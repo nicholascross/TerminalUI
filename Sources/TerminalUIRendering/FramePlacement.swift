@@ -22,7 +22,10 @@ struct VisibilityBranches {
     init(root: LayoutNode, target: String) {
         func visit(_ node: LayoutNode) -> Bool {
             guard node.element.isVisible else { return false }
-            let branches = node.children.filter { visit($0) }
+            let branches = node.element.childIndices(for: .reveal).compactMap { index in
+                let child = node.children[index]
+                return visit(child) ? child : nil
+            }
             let found = !branches.isEmpty || node.element.visibilityID == target || node.element.controlID == target
             if found { nodes.insert(ObjectIdentifier(node)) }
             if !branches.isEmpty { children[ObjectIdentifier(node)] = branches }

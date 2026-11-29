@@ -160,6 +160,14 @@ public struct StackLayout: ElementLayout {
 }
 
 extension StackLayout: ContainerLayout, ResizableElementLayout {
+    private struct Policy: Hashable {
+        let axis: Axis
+        let spacing: Int
+        let alignment: Alignment?
+    }
+
+    public var measurementKey: AnyHashable? { Policy(axis: axis, spacing: spacing, alignment: nil) }
+    public var placementKey: AnyHashable? { Policy(axis: axis, spacing: spacing, alignment: alignment) }
     public var resizesVertically: Bool { axis == .vertical }
 
     public func planResize(

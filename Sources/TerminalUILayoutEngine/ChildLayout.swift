@@ -111,15 +111,12 @@ extension LayoutMeasurer {
     package func placeContent(in node: LayoutNode, size: WidgetSize, theme: Theme) -> ContentPlacement {
         if let retained = node.placement(at: size) { return retained }
         node.statistics.metrics.placementBuilds += 1
-        let resolved = resolveContent(in: node, size: size, theme: theme)
-        node.remember(resolved, at: size)
-        return resolved
+        return node.remember(resolveContent(in: node, size: size, theme: theme), at: size)
     }
 
     /// Re-resolve invalidated assignments once so the next paint can reuse them.
     package func hasStableChildAssignments(in node: LayoutNode, size: WidgetSize, theme: Theme) -> Bool {
-        guard let previous = node.damageBaseline ?? node.contentPlacement else { return false }
-        if node.damageBaseline == nil, node.placement(at: size) != nil { return true }
+        guard let previous = node.publishedChildren?.placement else { return false }
         let current = placeContent(in: node, size: size, theme: theme)
         return previous.hasSameAssignments(as: current)
     }

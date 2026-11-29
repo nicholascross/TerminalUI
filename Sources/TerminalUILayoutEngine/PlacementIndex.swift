@@ -1,7 +1,7 @@
 import TerminalUICore
 
 /// A spatial query over immutable child rectangles. Ordinals always refer to composition order.
-struct PlacementIndex {
+final class PlacementIndex {
     private enum Storage {
         case linear
         case empty

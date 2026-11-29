@@ -89,8 +89,13 @@ package final class WidgetStateStore {
 
     func rememberSurfaceState(_ state: SurfaceState, for key: WidgetStateKey) { self[key].surface = state }
 
-    package func resumeAutomaticVisibility() {
+    package var hasManualVisibility: Bool { !manuallyScrolled.isEmpty }
+
+    @discardableResult
+    package func resumeAutomaticVisibility() -> Bool {
+        guard hasManualVisibility else { return false }
         manuallyScrolled.removeAll()
+        return true
     }
 
     func requestScroll(to offset: Int, in key: WidgetStateKey, suppressingRevealIn path: Set<WidgetStateKey> = []) {

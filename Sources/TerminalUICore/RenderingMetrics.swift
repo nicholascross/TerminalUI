@@ -7,6 +7,9 @@ public struct RenderingMetrics: Equatable, Sendable {
     package var paintPlacementChecks = 0
     package var hitPlacementChecks = 0
     package var placementBuilds = 0
+    package var spatialIndexBuilds = 0
+    package var measurementLookups = 0
+    package var aggregateMeasurements = 0
     public init() {}
 }
 

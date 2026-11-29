@@ -32,7 +32,7 @@ package struct ElementContainer {
     }
 
     /// How this content is fitted and composited when used as an overlay layer.
-    package struct LayerPresentation {
+    package final class LayerPresentation {
         /// Applies an effect between the base and top layers. The last argument permits terminal faint styling.
         package typealias Backdrop = (inout Canvas, MouseRect, Bool) -> Void
 
@@ -83,7 +83,11 @@ package struct ElementContainer {
 
     package var layout: Layout
     package let declarationIdentity = DeclarationIdentity()
-    package var children: [Element]
+    package var children: [Element] {
+        didSet { indexChildren() }
+    }
+    private var indexedChildren: [(index: Int, roles: ElementTreeRole)] = []
+    var childRoles: ElementTreeRole = []
     package var modalID: String?
     package var focusDelegation: FocusDelegation?
     package var childInput: ChildInput = .all
@@ -106,6 +110,24 @@ package struct ElementContainer {
         self.decoration = decoration
         self.viewport = viewport
         self.layerPresentation = layerPresentation
+        indexChildren()
+    }
+
+    private mutating func indexChildren() {
+        indexedChildren = []
+        childRoles = []
+        for (index, child) in children.enumerated() {
+            let roles = child.treeRoles
+            if !roles.isEmpty {
+                indexedChildren.append((index, roles))
+                childRoles.formUnion(roles)
+            }
+        }
+    }
+
+    func childIndices(for roles: ElementTreeRole) -> [Int] {
+        guard !childRoles.isDisjoint(with: roles) else { return [] }
+        return indexedChildren.compactMap { $0.roles.isDisjoint(with: roles) ? nil : $0.index }
     }
 
     package var repaintAsUnit: Bool {

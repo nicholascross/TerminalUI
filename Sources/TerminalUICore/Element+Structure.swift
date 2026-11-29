@@ -1,3 +1,14 @@
+package struct ElementTreeRole: OptionSet {
+    package let rawValue: UInt8
+    package init(rawValue: UInt8) { self.rawValue = rawValue }
+
+    package static let navigation = Self(rawValue: 1 << 0)
+    package static let reveal = Self(rawValue: 1 << 1)
+    package static let selection = Self(rawValue: 1 << 2)
+    package static let state = Self(rawValue: 1 << 3)
+    package static let component = Self(rawValue: 1 << 4)
+}
+
 package extension Element {
     var container: ElementContainer? {
         if case let .container(container) = kind { return container }
@@ -34,6 +45,41 @@ package extension Element {
 
     var inputChildren: ArraySlice<Element> {
         onlyTopmostChildReceivesInput ? children.suffix(1) : children[...]
+    }
+
+    /// Sparse declaration slots for queries whose results cannot come from passive leaves.
+    func childIndices(for roles: ElementTreeRole, inputOnly: Bool = false) -> [Int] {
+        switch kind {
+        case let .container(container):
+            if inputOnly && onlyTopmostChildReceivesInput {
+                guard let last = container.children.last, !last.treeRoles.isDisjoint(with: roles) else { return [] }
+                return [container.children.count - 1]
+            }
+            return container.childIndices(for: roles)
+        case let .boundary(_, child): return child.treeRoles.isDisjoint(with: roles) ? [] : [0]
+        default: return []
+        }
+    }
+
+    /// Component slots must survive hidden ancestors. Other roles follow declaration visibility.
+    var treeRoles: ElementTreeRole {
+        var roles: ElementTreeRole
+        switch kind {
+        case let .container(container): roles = container.childRoles
+        case .boundary: roles = .component
+        default: roles = []
+        }
+        if isVisible {
+            if !roles.contains(.navigation),
+               controlID != nil || modalID != nil || !scopeKeyActions.isEmpty || focusDelegation != nil { roles.insert(.navigation) }
+            if controlID != nil || visibilityID != nil { roles.insert(.reveal) }
+            if isTextSelectable { roles.insert(.selection) }
+            if stateKey != nil || layoutResize != nil { roles.insert(.state) }
+        } else {
+            return roles.intersection(.component)
+        }
+        if case let .boundary(_, child) = kind { roles.formUnion(child.treeRoles) }
+        return roles
     }
 
     var focusDelegation: ElementContainer.FocusDelegation? { container?.focusDelegation }

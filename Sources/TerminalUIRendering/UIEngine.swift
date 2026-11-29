@@ -52,19 +52,24 @@ public final class UIEngine {
     /// Focuses an enabled, visible control in the active tree. Returns false if it cannot receive focus.
     @discardableResult
     public func focus(_ id: String, in root: Element) -> Bool {
+        focus(id, in: root, tracksFocusDependencies: false)
+    }
+
+    @discardableResult
+    package func focus(_ id: String, in root: Element, tracksFocusDependencies: Bool) -> Bool {
         resolvePendingLayout()
-        let navigation = renderer.navigationRoot(for: root)
+        let navigation = navigation(for: root, isInstalled: tracksFocusDependencies)
         synchronizeFocus(navigation)
         guard focusManager.requestFocus(id, in: navigation) else { return false }
         cancelPointerPress()
-        states.resumeAutomaticVisibility()
-        renderer.invalidate()
+        resumeAutomaticVisibility()
+        if tracksFocusDependencies { renderer.invalidateGeometry() } else { renderer.invalidate() }
         return true
     }
 
     /// Requests that identified content be revealed by its enclosing scroll views on the next render.
     public func keepVisible(_ id: String) {
-        states.resumeAutomaticVisibility()
+        resumeAutomaticVisibility()
         renderer.keepVisible(id)
     }
 
@@ -86,13 +91,18 @@ public final class UIEngine {
 
     /// Handles input and identifies changes that can reuse the retained tree.
     public func handleEvent(_ key: KeyEvent, in root: Element) -> UIEventResult {
+        handleEvent(key, in: root, tracksFocusDependencies: false)
+    }
+
+    package func handleEvent(_ key: KeyEvent, in root: Element, tracksFocusDependencies: Bool) -> UIEventResult {
         let cancelledCapture = key == .escape && pointer.captureConsumesEscape
         cancelPointerPress()
         if cancelledCapture { return .repaint }
         resolvePendingLayout()
         states.resumeAutomaticVisibility()
         renderer.invalidateGeometry()
-        return apply(keyboard.handle(key, in: renderer.navigationRoot(for: root), theme: theme))
+        return apply(keyboard.handle(key, in: navigation(for: root, isInstalled: tracksFocusDependencies), theme: theme),
+                     tracksFocusDependencies: tracksFocusDependencies)
     }
 
     /// Routes mouse input against the current rendered tree. Render again after geometry-changing input.
@@ -103,12 +113,15 @@ public final class UIEngine {
 
     package func handleMouseEvent(
         _ mouse: MouseEvent, copySelection: (String) -> Void,
+        tracksFocusDependencies: Bool = false,
         commit: (_ callback: @MainActor () -> Void) -> Void = { _ in },
     ) -> UIEventResult {
         let geometry = renderer.geometry
+        let hadManualVisibility = states.hasManualVisibility
         let outcome = pointer.handle(mouse, scene: geometry, theme: theme)
+        if hadManualVisibility && !states.hasManualVisibility { renderer.resumeFocusReveal() }
         if case let .textSelection(copy?) = outcome, !copy.isEmpty { copySelection(copy) }
-        return apply(outcome, notifyResize: commit)
+        return apply(outcome, tracksFocusDependencies: tracksFocusDependencies, notifyResize: commit)
     }
 
     /// Returns a snapshot without terminal control sequences.
@@ -126,9 +139,14 @@ public final class UIEngine {
         if let size = size ?? inputSize {
             _ = renderer.prepareParticipation(size: size, theme: theme)
         }
-        synchronizeFocus(renderer.navigationRoot(for: element), preservingSelection: true)
+        synchronizeFocus(renderer.currentNavigation ?? element, preservingSelection: true)
         states.evictInactive(excluding: Set(tree.stateKeys(element)))
         pointer.reconcileSelection()
+    }
+
+    private func navigation(for root: Element, isInstalled: Bool) -> Element {
+        if isInstalled, let current = renderer.currentNavigation { return current }
+        return renderer.navigationRoot(for: root)
     }
 
     /// Resolve allocation-dependent focus before the host observes it or delivers input.
@@ -137,9 +155,9 @@ public final class UIEngine {
         _ = apply(pointer.resize(to: size))
         guard let navigation = renderer.prepareParticipation(size: size, theme: theme) else { return }
         if focusManager.validatePlacement(navigation) {
-            states.resumeAutomaticVisibility()
+            resumeAutomaticVisibility()
             _ = apply(pointer.cancelPress(preservingSelection: true))
-            renderer.invalidate()
+            renderer.invalidateGeometry()
         }
     }
 
@@ -150,7 +168,8 @@ public final class UIEngine {
         var feedback = InteractionOutcome.unchanged
         func paint(notifyCapture: Bool, validateCapture: Bool = true) -> CellGrid {
             prepareNavigation(size: size)
-            return renderer.renderGrid(width: width, height: height, environment: RenderEnvironment(theme: theme, focusedID: focusedID)) {
+            return renderer.renderGrid(width: width, height: height,
+                                       environment: RenderEnvironment(theme: theme, focusedID: focusedID), reusesUnchangedFrame: true) {
                 if renderer.changedNavigationAfterPlacement() != nil { pointer.reconcileSelection() }
                 if validateCapture { feedback = pointer.geometryDidResolve(notifyCapture: notifyCapture) }
             }
@@ -196,26 +215,37 @@ public final class UIEngine {
     }
 
     private func apply(
-        _ outcome: InteractionOutcome, notifyResize: (_ callback: @MainActor () -> Void) -> Void = { _ in },
+        _ outcome: InteractionOutcome, tracksFocusDependencies: Bool = false,
+        notifyResize: (_ callback: @MainActor () -> Void) -> Void = { _ in },
     ) -> UIEventResult {
         switch outcome {
         case .unchanged: break
         case let .repaint(target): renderer.repaint(.state(target))
         case .rebuild: renderer.invalidate()
+        case .focusChanged, .shortcut:
+            if !tracksFocusDependencies { renderer.invalidate() }
         case .textSelection: renderer.repaintTextSelection()
         case let .invalidateLayout(target, _): renderer.invalidateLayout(for: .state(target))
         case let .pointer(damage, needsLayout, _): damage.apply(needsLayout)
         case let .resize(apply, notify):
             if apply(), let notify { notifyResize(notify) }
         }
+        if tracksFocusDependencies {
+            if case .focusChanged = outcome { return .repaint }
+            if case .shortcut(nil) = outcome { return .repaint }
+        }
         return outcome.event
     }
 
     private func synchronizeFocus(_ root: Element, preservingSelection: Bool = false) {
         if focusManager.synchronize(root) {
-            states.resumeAutomaticVisibility()
+            resumeAutomaticVisibility()
             _ = apply(pointer.cancelPress(preservingSelection: preservingSelection))
         }
+    }
+
+    private func resumeAutomaticVisibility() {
+        if states.resumeAutomaticVisibility() { renderer.resumeFocusReveal() }
     }
 
     package func cancelPointerPress() {

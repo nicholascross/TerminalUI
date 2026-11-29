@@ -12,18 +12,20 @@ package struct ChildPlacement {
 }
 
 /// Allocation in content coordinates, independent of clipping and viewport translation.
-package struct ContentPlacement {
+package final class ContentPlacement {
     package let children: [ChildPlacement]
     let nonparticipating: [LayoutNode]
     package let resize: StackResizeAllocation?
     package let resizeChildren: [LayoutNode]
     package let backdrop: ElementContainer.LayerPresentation.Backdrop?
-    private let spatialIndex: PlacementIndex
+    private var spatialIndex: PlacementIndex?
+    private let unplaced: [LayoutNode]
 
     init(children: [ChildPlacement] = [], unplaced: [LayoutNode] = [],
                  resize: StackResizeAllocation? = nil, resizeChildren: [LayoutNode] = [],
                  backdrop: ElementContainer.LayerPresentation.Backdrop? = nil) {
         self.children = children
+        self.unplaced = unplaced
         var excluded = unplaced
         for (index, child) in children.enumerated() {
             child.node.allocationOrdinal = index
@@ -34,7 +36,15 @@ package struct ContentPlacement {
         self.resize = resize
         self.resizeChildren = resizeChildren
         self.backdrop = backdrop
-        spatialIndex = PlacementIndex(children)
+    }
+
+    func index(reusing previous: ContentPlacement?, statistics: RenderingStatistics) {
+        if let previous, hasSameAssignments(as: previous) {
+            spatialIndex = previous.spatialIndex
+        } else {
+            spatialIndex = PlacementIndex(children)
+            statistics.metrics.spatialIndexBuilds += 1
+        }
     }
 
     package func ordinal(of child: LayoutNode) -> Int? {
@@ -43,11 +53,21 @@ package struct ContentPlacement {
     }
 
     package func intersecting(_ area: MouseRect, checks: inout Int) -> [Int] {
-        spatialIndex.intersecting(area, in: children, checks: &checks)
+        spatialIndex?.intersecting(area, in: children, checks: &checks) ?? []
     }
 
-    func hasSameAssignments(as other: Self) -> Bool {
-        children.count == other.children.count && zip(children, other.children).allSatisfy {
+    func excludes(_ node: LayoutNode) -> Bool {
+        guard !nonparticipating.isEmpty else { return false }
+        if let ordinal = ordinal(of: node) {
+            let content = children[ordinal].rect.inset(by: node.element.insets)
+            return content.width == 0 || content.height == 0
+        }
+        return unplaced.contains { $0 === node }
+    }
+
+    func hasSameAssignments(as other: ContentPlacement) -> Bool {
+        if self === other || (spatialIndex != nil && spatialIndex === other.spatialIndex) { return true }
+        return children.count == other.children.count && zip(children, other.children).allSatisfy {
             $0.node === $1.node && $0.rect == $1.rect
         }
     }
@@ -96,10 +116,8 @@ package final class LayoutNode {
     private var occurrence: PointerOccurrence?
     private weak var parent: LayoutNode?
     private var omittingLayouts = 0
-    private var hasNavigationParticipants = false
-    private var requiresParticipationPlacement = false
+    private var participationChildren: [Int] = []
     private var participationSize: WidgetSize?
-    var damageBaseline: ContentPlacement?
     private var placementSize: WidgetSize?
     package private(set) var resizeAllocation: StackResizeAllocation?
     let statistics: RenderingStatistics
@@ -118,81 +136,121 @@ package final class LayoutNode {
     }
 
     @discardableResult
-    package func update(_ next: Element) -> Bool {
+    package func update(_ next: Element, onDamage: (LayoutNode) -> Void = { _ in }) -> Bool {
+        reconcile(next, onDamage: onDamage).sizing
+    }
+
+    private struct Change {
+        var sizing = false
+        var participation = false
+        var resize = false
+        var damage = false
+    }
+
+    private func reconcile(_ next: Element, onDamage: (LayoutNode) -> Void) -> Change {
         if case let .boundary(old, _) = element.kind,
-           case let .boundary(new, _) = next.kind, old == new { return false }
+           case let .boundary(new, _) = next.kind, old == new { return Change() }
         statistics.metrics.reconciliations += 1
         if occurrence != nil, element.pointerIdentity != next.pointerIdentity { occurrence = nil }
-        retireGeometry()
-        contentPlacement = nil
-        placementSize = nil
-        participationSize = nil
-        damageBaseline = nil
-        var changed = !hasSameMeasurement(as: next)
+        let previous = element
+        let sameContent: Bool
+        if case let .boundary(old, _) = previous.kind, case let .boundary(new, _) = next.kind {
+            sameContent = old.identity == new.identity && old.contentRevision == new.contentRevision
+        } else {
+            sameContent = false
+        }
+        var sizing = !hasSameMeasurement(as: next)
+        var allocation = !hasSamePlacementPolicy(as: next)
+        var damage = !hasSameLocalComposition(as: next) || allocation
+        var descendantDamage = false
+        var participation = false
+        var resize = previous.layoutResize != next.layoutResize
+            || previous.insets != next.insets || previous.container?.decorationInsets != next.container?.decorationInsets
         let nextChildren = next.children
-        var keyed: [String: LayoutNode] = [:]
-        for child in children {
-            if case let .boundary(boundary, _) = child.element.kind { keyed[boundary.identity] = child }
-        }
-        var reconciled: [LayoutNode] = []
-        for (index, nextChild) in nextChildren.enumerated() {
-            let retained: LayoutNode?
-            if case let .boundary(boundary, _) = nextChild.kind {
-                retained = keyed[boundary.identity]
-            } else if children.indices.contains(index), case .boundary = children[index].element.kind {
-                retained = nil
-            } else {
-                retained = children.indices.contains(index) ? children[index] : nil
+        if !sameContent && (!children.isEmpty || !nextChildren.isEmpty) {
+            var keyed: [String: LayoutNode] = [:]
+            for index in previous.childIndices(for: .component) {
+                let child = children[index]
+                if case let .boundary(boundary, _) = child.element.kind { keyed[boundary.identity] = child }
             }
-            if let retained {
-                if retained.update(nextChild) { changed = true }
-                reconciled.append(retained)
-            } else {
-                let child = LayoutNode(nextChild, statistics: statistics)
-                child.parent = self
-                reconciled.append(child)
-                changed = true
+            var reconciled: [LayoutNode] = []
+            var reordered = children.count != nextChildren.count
+            for (index, nextChild) in nextChildren.enumerated() {
+                let atIndex = children.indices.contains(index) ? children[index] : nil
+                let retained: LayoutNode?
+                if case let .boundary(boundary, _) = nextChild.kind {
+                    retained = keyed[boundary.identity]
+                } else if let atIndex, !atIndex.element.isComponentBoundary {
+                    retained = atIndex
+                } else {
+                    retained = nil
+                }
+                if let retained {
+                    let old = retained.element
+                    let change = retained.reconcile(nextChild, onDamage: onDamage)
+                    if change.sizing || change.resize {
+                        sizing = sizing || (measuresChild(at: index) && !next.hasFixedOuterSize)
+                        allocation = allocation || allocationMeasuresChild(at: index, in: next)
+                        if next.viewport != nil && measuresChild(at: index) { damage = true }
+                    }
+                    if old.insets != nextChild.insets || old.isVisible != nextChild.isVisible
+                        || (index == 1 && old.layerPresentation !== nextChild.layerPresentation) {
+                        allocation = true
+                        damage = true
+                    }
+                    descendantDamage = descendantDamage || change.damage
+                    participation = participation || change.participation
+                    resize = resize || (next.isComponentBoundary && change.resize)
+                    reordered = reordered || retained !== atIndex
+                    reconciled.append(retained)
+                } else {
+                    let child = LayoutNode(nextChild, statistics: statistics)
+                    child.parent = self
+                    reconciled.append(child)
+                    reordered = true
+                }
             }
-        }
-        if changed || children.count != reconciled.count {
-            let reused = Set(reconciled.map(ObjectIdentifier.init))
-            for child in children where !reused.contains(ObjectIdentifier(child)) {
-                changeOmissionCount(by: -child.omittingLayouts)
-                child.parent = nil
+            if reordered {
+                let reused = Set(reconciled.map(ObjectIdentifier.init))
+                for child in children where !reused.contains(ObjectIdentifier(child)) {
+                    child.retireGeometry()
+                    changeOmissionCount(by: -child.omittingLayouts)
+                    child.parent = nil
+                }
+                sizing = sizing || !next.hasFixedOuterSize
+                allocation = true
+                damage = true
+                resize = resize || next.isComponentBoundary
             }
+            children = reconciled
         }
-        if children.count != reconciled.count || zip(children, reconciled).contains(where: { $0 !== $1 }) { changed = true }
-        children = reconciled
         element = next
+        let previousParticipation = participationChildren
         updateNavigationRequirements()
-        if changed {
-            measurements.removeAll(keepingCapacity: true)
-            proposals.removeAll(keepingCapacity: true)
-            widthPreference = nil
-            heightPreference = nil
+        if sizing { discardMeasurements() }
+        if allocation { discardPlacement() }
+        participation = participation || allocation || sizing || resize || previousParticipation != participationChildren
+        if participation { participationSize = nil }
+        if mouse != nil, damage || (allocation && !descendantDamage) {
+            onDamage(self)
+            descendantDamage = true
         }
-        return changed
+        return Change(sizing: sizing, participation: participation, resize: resize, damage: descendantDamage)
     }
 
     private func updateNavigationRequirements() {
-        guard element.isVisible else {
-            hasNavigationParticipants = false
-            requiresParticipationPlacement = false
-            return
-        }
-        let descendantsNavigate = children.contains(where: \.hasNavigationParticipants)
-        requiresParticipationPlacement = descendantsNavigate
-        hasNavigationParticipants = descendantsNavigate || element.focusableControlID != nil
-            || !element.scopeKeyActions.isEmpty || element.modalID != nil || element.focusDelegation != nil
-            || element.isTextSelectable || element.visibilityID != nil
+        participationChildren = element.isVisible ? element.childIndices(for: [.navigation, .reveal, .selection]) : []
     }
 
     /// Resolve the assignments needed for navigation even when a positive-sized branch is clipped.
     package func resolveParticipation(at size: WidgetSize, using content: (LayoutNode, WidgetSize) -> ContentPlacement) {
-        guard requiresParticipationPlacement, participationSize != size, size.width > 0, size.height > 0 else { return }
+        guard !participationChildren.isEmpty, participationSize != size, size.width > 0, size.height > 0 else { return }
         let placed = content(self, size)
-        for child in placed.children where child.node.requiresParticipationPlacement {
-            child.node.resolveParticipation(at: child.rect.inset(by: child.node.element.insets).size, using: content)
+        for index in participationChildren {
+            let child = children[index]
+            if let ordinal = placed.ordinal(of: child) {
+                child.resolveParticipation(at: placed.children[ordinal].rect.inset(by: child.element.insets).size, using: content)
+            }
         }
         participationSize = size
     }
@@ -219,9 +277,11 @@ package final class LayoutNode {
         placementSize == size ? contentPlacement : nil
     }
 
-    func remember(_ placement: ContentPlacement, at size: WidgetSize) {
+    func remember(_ placement: ContentPlacement, at size: WidgetSize) -> ContentPlacement {
+        placement.index(reusing: contentPlacement, statistics: statistics)
         placementSize = size
         contentPlacement = placement
+        return placement
     }
 
     private func changeOmissionCount(by delta: Int) {
@@ -242,7 +302,6 @@ package final class LayoutNode {
 
     package func clearGeometry() {
         mouse = nil
-        damageBaseline = nil
     }
 
     /// Retire only the branches that actually published geometry. A large allocation
@@ -282,12 +341,6 @@ package final class LayoutNode {
         publishedChildren = PublishedChildGeometry(placement: placement, origin: origin, live: live)
     }
 
-    /// The terminal bounds are viewport coordinates. Only ordinary containers cache
-    /// assignments at the visible size. Scrolling content has its own allocation.
-    package func beginPlacement(contentSize size: WidgetSize) {
-        if element.viewport == nil, let placementSize, placementSize != size { contentPlacement = nil }
-    }
-
     package func publishGeometry(bounds: MouseRect, clip: MouseRect, enabled: Bool) {
         mouse = MouseGeometry(bounds: bounds, clip: clip, enabled: enabled)
     }
@@ -303,7 +356,7 @@ package final class LayoutNode {
 
     /// Until assignments resolve, the declaration provisionally admits its children.
     package func admits(_ child: LayoutNode) -> Bool {
-        contentPlacement?.nonparticipating.contains(where: { $0 === child }) != true
+        contentPlacement?.excludes(child) != true
     }
 
     /// Project the current admissions onto a declaration supplied by the caller. Keeping the
@@ -321,11 +374,11 @@ package final class LayoutNode {
         default:
             matches = false
         }
-        let unplaced = matches ? Set(contentPlacement?.nonparticipating.map(ObjectIdentifier.init) ?? []) : []
         var projected: [Element]?
-        for (index, node) in children.enumerated() where declaredChildren[index].isVisible {
+        for index in declaration.childIndices(for: .navigation) {
+            let node = children[index]
             var replacement: Element
-            if unplaced.contains(ObjectIdentifier(node)) {
+            if matches, !admits(node) {
                 replacement = declaredChildren[index]
                 replacement.isVisible = false
             } else if let descendant = node.navigationProjection(of: declaredChildren[index]) {
@@ -353,7 +406,7 @@ package final class LayoutNode {
     package func invalidateLayout(at node: LayoutNode? = nil) -> Bool {
         if let node {
             guard let path = path(to: node) else { return false }
-            invalidateLayout(along: path, endingAt: node)
+            invalidateLayout(along: path)
         } else {
             invalidateAllocation()
             for child in children { child.invalidateLayout() }
@@ -365,22 +418,43 @@ package final class LayoutNode {
     package func applyResize(_ allocation: StackResizeAllocation?, to node: LayoutNode) -> Bool {
         guard let path = path(to: node) else { return false }
         node.resizeAllocation = allocation
-        invalidateLayout(along: path, endingAt: node)
+        invalidateLayout(along: path)
         return true
     }
 
-    private func invalidateLayout(along path: [LayoutNode], endingAt node: LayoutNode) {
-        for ancestor in path { ancestor.invalidateAllocation() }
+    private func invalidateLayout(along path: [LayoutNode]) {
+        guard let target = path.last else { return }
+        target.invalidateAllocation()
+        var sizing = !target.element.hasFixedOuterSize
+        for (parent, child) in zip(path, path.dropFirst()).reversed() {
+            parent.participationSize = nil
+            guard sizing else { continue }
+            let layout = parent.element.container?.layout ?? .fill
+            if case .custom = layout {
+                parent.discardPlacement()
+            } else if case .overlay = layout, parent.children.last === child, child.element.layerPresentation != nil {
+                parent.discardPlacement()
+            }
+            sizing = (parent.children.first === child || layout.isCustom) && !parent.element.hasFixedOuterSize
+            if sizing { parent.discardMeasurements() }
+        }
     }
 
     private func invalidateAllocation() {
-        if damageBaseline == nil { damageBaseline = contentPlacement }
+        discardPlacement()
         participationSize = nil
+        discardMeasurements()
+    }
+
+    private func discardPlacement() {
+        placementSize = nil
+    }
+
+    private func discardMeasurements() {
         measurements.removeAll(keepingCapacity: true)
         proposals.removeAll(keepingCapacity: true)
         widthPreference = nil
         heightPreference = nil
-        placementSize = nil
     }
 
     private func path(to node: LayoutNode) -> [LayoutNode]? {
@@ -393,12 +467,7 @@ package final class LayoutNode {
     }
 
     package func invalidateMeasurements() {
-        participationSize = nil
-        measurements.removeAll(keepingCapacity: true)
-        proposals.removeAll(keepingCapacity: true)
-        widthPreference = nil
-        heightPreference = nil
-        placementSize = nil
+        invalidateAllocation()
         for child in children { child.invalidateMeasurements() }
     }
 
@@ -454,7 +523,7 @@ package final class LayoutNode {
     }
 
     private func hasSameMeasurement(as next: Element) -> Bool {
-        guard element.isVisible == next.isVisible, element.isEnabled == next.isEnabled,
+        guard element.isVisible == next.isVisible,
               element.widthRule == next.widthRule, element.heightRule == next.heightRule,
               element.insets == next.insets, element.isSpacer == next.isSpacer,
               element.layoutWidth == next.layoutWidth, element.layoutHeight == next.layoutHeight,
@@ -462,7 +531,8 @@ package final class LayoutNode {
               element.hasExplicitWidth == next.hasExplicitWidth, element.hasExplicitHeight == next.hasExplicitHeight else { return false }
         switch (element.kind, next.kind) {
         case let (.surface(old), .surface(new)):
-            return old.content.hasSameMeasurement(as: new.content)
+            return element.isEnabled == next.isEnabled && element.isTextSelectable == next.isTextSelectable
+                && old.stateKey == new.stateKey && old.content.hasSameMeasurement(as: new.content)
         case (.boundary, .boundary): return true
         case let (.container(old), .container(new)):
             guard old.viewport?.decoration?.width == new.viewport?.decoration?.width,
@@ -470,11 +540,79 @@ package final class LayoutNode {
             switch (old.layout, new.layout) {
             case (.fill, .fill): return true
             case let (.custom(old), .custom(new)):
-                guard type(of: old) == type(of: new), let key = (old as? any ContainerLayout)?.measurementKey else { return false }
-                return key == (new as? any ContainerLayout)?.measurementKey
+                guard type(of: old) == type(of: new), let key = old.measurementKey else { return false }
+                return key == new.measurementKey
             case (.overlay, .overlay): return true
             default: return false
             }
+        default: return false
+        }
+    }
+
+    private func hasSamePlacementPolicy(as next: Element) -> Bool {
+        let oldLayout = element.container?.layout ?? .fill
+        let newLayout = next.container?.layout ?? .fill
+        switch (oldLayout, newLayout) {
+        case (.fill, .fill), (.overlay, .overlay):
+            return true
+        case let (.custom(old), .custom(new)):
+            guard type(of: old) == type(of: new), element.alignment == next.alignment,
+                  let key = old.placementKey else { return false }
+            return key == new.placementKey
+        default:
+            return false
+        }
+    }
+
+    private func hasSameLocalComposition(as next: Element) -> Bool {
+        guard element.isVisible == next.isVisible, element.isEnabled == next.isEnabled,
+              element.styleOverride == next.styleOverride, element.insets == next.insets,
+              element.textRole == next.textRole, element.alignment == next.alignment,
+              element.modalID == next.modalID else { return false }
+        switch (element.kind, next.kind) {
+        case (.boundary, .boundary): return true
+        case let (.container(old), .container(new)):
+            if old.viewport != nil || new.viewport != nil { return false }
+            // An overlay's drawing policy is owned by its top layer.
+            if old.layout.isOverlay || new.layout.isOverlay { return false }
+            if old.decoration == nil && new.decoration == nil { return true }
+            guard let key = old.decoration?.paintKey else { return false }
+            return key == new.decoration?.paintKey
+        default:
+            return false
+        }
+    }
+
+    private func measuresChild(at index: Int) -> Bool {
+        element.container?.layout.isCustom == true || index == 0
+    }
+
+    private func allocationMeasuresChild(at index: Int, in next: Element) -> Bool {
+        switch next.container?.layout ?? .fill {
+        case .fill: return false
+        case .custom: return true
+        case .overlay: return index == 1 && next.children[index].layerPresentation != nil
+        }
+    }
+}
+
+private extension ElementContainer.Layout {
+    var isCustom: Bool {
+        if case .custom = self { return true }
+        return false
+    }
+    var isOverlay: Bool {
+        if case .overlay = self { return true }
+        return false
+    }
+}
+
+extension Element {
+    /// Both raw and negotiated measurements are independent of descendants at these dimensions.
+    var hasFixedOuterSize: Bool {
+        guard case .fixed = widthRule, case .fixed = heightRule else { return false }
+        switch (layoutWidth, layoutHeight) {
+        case (.fixed, .fixed), (.fixed, .automatic), (.automatic, .fixed), (.automatic, .automatic): return true
         default: return false
         }
     }

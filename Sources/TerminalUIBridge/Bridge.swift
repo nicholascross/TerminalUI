@@ -28,6 +28,7 @@ public final class ViewPresentation<Root: TerminalView>: TerminalPresentationSou
     public init(root: Root) { adapter = ComponentApplication(root: root) }
     public var hasPendingUpdates: Bool { adapter.hasPendingUpdates }
     public var revision: UInt64 { adapter.revision }
+    public var tracksFocusDependencies: Bool { adapter.tracksFocusDependencies }
     public func connect(_ services: PresentationServices) { adapter.connect(services) }
     public func resolve(invalidateRoot: Bool = false) -> Element { adapter.resolve(invalidateRoot: invalidateRoot) }
     public func handle(_ action: UIAction) { adapter.handle(action) }

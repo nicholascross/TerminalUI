@@ -14,10 +14,16 @@ package struct LayoutMeasurer {
     }
 
     package func measure(_ node: LayoutNode, width: Int, theme: Theme) -> (Int, Int) {
+        node.statistics.metrics.measurementLookups += 1
         if let cached = node.measurement(at: width) { return (cached.width, cached.height) }
         node.statistics.metrics.measurements += 1
         let element = node.element
         guard element.isVisible else { return (0, 0) }
+        if case let .fixed(width) = element.widthRule, case let .fixed(height) = element.heightRule {
+            let size = WidgetSize(width: min(4096, max(0, width)), height: min(4096, max(0, height)))
+            // A raw fixed size does not consume intrinsic content.
+            return (size.width, size.height)
+        }
         let available = max(1, width - min(width, element.insets.leading + element.insets.trailing))
         let measured = intrinsicSize(of: node, width: available, theme: theme)
         var result = (min(4096, measured.0 + min(4096, element.insets.leading + element.insets.trailing)),
@@ -57,6 +63,7 @@ package struct LayoutMeasurer {
             guard let child = node.children.first else { return (0, 0) }
             return measure(child, width: available, theme: theme)
         case .custom:
+            node.statistics.metrics.aggregateMeasurements += 1
             let size = childLayout(layout, of: node, theme: theme)?.sizeThatFits(width: available)
             return (size?.width ?? 0, size?.height ?? 0)
         }

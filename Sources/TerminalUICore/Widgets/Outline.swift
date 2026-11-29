@@ -7,6 +7,13 @@ struct Outline: ElementLayout {
     var preservesChildSlots: Bool { true }
     var hasOrderedDisjointPlacements: Bool { true }
     var measurementKey: AnyHashable? { hasHeader ? AnyHashable(title) : AnyHashable(false) }
+    var placementKey: AnyHashable? { PlacementPolicy(title: title, hasHeader: hasHeader, minimumHeaderWidth: minimumHeaderWidth) }
+
+    private struct PlacementPolicy: Hashable {
+        let title: String
+        let hasHeader: Bool
+        let minimumHeaderWidth: Int
+    }
 
     func sizeThatFits(width: Int, subviews: [LayoutSubview]) -> WidgetSize {
         let body = subviews.last?.sizeThatFits(width: max(1, width - 2)) ?? WidgetSize(width: 0, height: 0)
@@ -69,7 +76,7 @@ struct Outline: ElementLayout {
     }
 
     var decoration: ContainerDecoration {
-        ContainerDecoration(insets: .all(1), repaintAsUnit: false, background: drawTitle, foreground: drawBorder)
+        ContainerDecoration(insets: .all(1), repaintAsUnit: false, paintKey: placementKey, background: drawTitle, foreground: drawBorder)
     }
 
     private func drawTitle(in drawing: inout SurfaceDrawing) {

@@ -69,6 +69,10 @@ public struct LayoutPlacement: Equatable, Sendable {
 /// Children are composed in placement order. In overlapping regions, later placements take pointer precedence.
 /// Implementations must not retain subviews or change application state during measurement/placement.
 public protocol ElementLayout {
+    /// Equal keys on the same layout type promise equivalent sizing and preferences for equivalent subviews.
+    var measurementKey: AnyHashable? { get }
+    /// Equal keys on the same layout type promise equivalent assignments for equivalent subviews and bounds.
+    var placementKey: AnyHashable? { get }
     func sizing(subviews: [LayoutSubview]) -> (width: LayoutPreference, height: LayoutPreference)
     func sizeThatFits(_ proposal: LayoutProposal, subviews: [LayoutSubview]) -> WidgetSize
     func placeSubviews(in size: WidgetSize, subviews: [LayoutSubview]) -> [LayoutPlacement]
@@ -76,6 +80,8 @@ public protocol ElementLayout {
 }
 
 public extension ElementLayout {
+    var measurementKey: AnyHashable? { nil }
+    var placementKey: AnyHashable? { nil }
     func sizing(subviews: [LayoutSubview]) -> (width: LayoutPreference, height: LayoutPreference) { (.content, .content) }
     func placeSubviews(in size: WidgetSize, subviews: [LayoutSubview], alignment: Alignment?) -> [LayoutPlacement] {
         placeSubviews(in: size, subviews: subviews)
@@ -89,7 +95,6 @@ package protocol ContainerLayout: ElementLayout {
     var usesRawChildSizing: Bool { get }
     /// Ordered, disjoint placements need no extra paint-order walk or overlap check.
     var hasOrderedDisjointPlacements: Bool { get }
-    var measurementKey: AnyHashable? { get }
     func sizeThatFits(width: Int, subviews: [LayoutSubview]) -> WidgetSize
     func sizing(subviews: [LayoutSubview], insets: Insets) -> (width: LayoutPreference, height: LayoutPreference)
 }
@@ -98,7 +103,6 @@ package extension ContainerLayout {
     var preservesChildSlots: Bool { false }
     var usesRawChildSizing: Bool { false }
     var hasOrderedDisjointPlacements: Bool { false }
-    var measurementKey: AnyHashable? { nil }
     func sizeThatFits(width: Int, subviews: [LayoutSubview]) -> WidgetSize {
         sizeThatFits(LayoutProposal(width: width), subviews: subviews)
     }

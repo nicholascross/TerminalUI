@@ -18,10 +18,10 @@ package struct ScopeShortcutRouter {
                 return .rebuild(action: binding.action)
             }
         }
-        let children = remainingDialogID == nil ? element.inputChildren : element.children[...]
+        let children = element.children
         // Tree order resolves duplicate bindings, including an unavailable first match.
-        for child in children {
-            if let result = findShortcut(key, in: child, dialogID: remainingDialogID) { return result }
+        for index in element.childIndices(for: .navigation, inputOnly: remainingDialogID == nil) {
+            if let result = findShortcut(key, in: children[index], dialogID: remainingDialogID) { return result }
         }
         return nil
     }

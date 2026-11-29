@@ -128,7 +128,7 @@ package final class PointerRouter {
         case let .focusGroup(id):
             states.resumeAutomaticVisibility()
             if let id { focus.setFocus(id) }
-            return .rebuild(nil)
+            return .focusChanged
         case let .surface(recipient, id, delegate, keepFocus, owner):
             pressed = recipient.match
             states.resumeAutomaticVisibility()
@@ -136,7 +136,7 @@ package final class PointerRouter {
             let previous = focus.focusedID
             if let id { focus.setFocus(id) }
             return respond(recipient, theme: theme, owner: owner, focusChanged: previous != focus.focusedID)
-                ?? .rebuild(nil)
+                ?? .focusChanged
         }
     }
 
@@ -155,10 +155,11 @@ package final class PointerRouter {
             let response = focusChanged ? .rebuild(action: result?.action) : (result ?? .repaint)
             return .pointer(recipient.damage, needsLayout: true, result: response)
         }
+        if focusChanged, result == nil { return .focusChanged }
         if focusChanged { return .rebuild(result?.action) }
         switch result {
         case .repaint: return .pointer(recipient.damage)
-        case let .rebuild(action): return .rebuild(action)
+        case let .rebuild(action): return .pointer(recipient.damage, result: .rebuild(action: action))
         case nil:
             if effects.requestedOffset != nil { return .pointer(recipient.damage) }
             return effects.capture == nil ? nil : .unchanged

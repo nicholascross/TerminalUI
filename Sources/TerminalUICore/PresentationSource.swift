@@ -34,6 +34,8 @@ public struct PresentationServices {
 public protocol TerminalPresentationSource: AnyObject {
     var hasPendingUpdates: Bool { get }
     var revision: UInt64 { get }
+    /// Whether focus notifications are sufficient to invalidate declarations that read focus.
+    var tracksFocusDependencies: Bool { get }
     func connect(_ services: PresentationServices)
     func resolve(invalidateRoot: Bool) -> Element
     func handle(_ action: UIAction)
@@ -44,6 +46,7 @@ public protocol TerminalPresentationSource: AnyObject {
 }
 
 extension TerminalPresentationSource {
+    public var tracksFocusDependencies: Bool { false }
     public func focusDidChange(_: ScopedFocusTarget?) {}
     public func sizeDidChange(_: TerminalSize) {}
 }

@@ -9,6 +9,7 @@ struct RawStackLayout: ContainerLayout, ResizableElementLayout {
     }
 
     var measurementKey: AnyHashable? { Measurement(axis: axis, spacing: spacing) }
+    var placementKey: AnyHashable? { measurementKey }
     var usesRawChildSizing: Bool { true }
     var hasOrderedDisjointPlacements: Bool { true }
     var resizesVertically: Bool { axis == .vertical }

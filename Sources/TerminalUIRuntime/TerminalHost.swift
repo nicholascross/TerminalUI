@@ -174,7 +174,7 @@ public final class TerminalHost {
         }, focus: { [weak self, weak source] id, root in
             guard let self, let source, self.activeSource === source else { return false }
             self.installPresentation(root, source: source)
-            let focused = self.engine.focus(id, in: root)
+            let focused = self.engine.focus(id, in: root, tracksFocusDependencies: source.tracksFocusDependencies)
             self.publishFocus(to: source)
             if focused { self.needsRepaint = true; self.updateWakeup?.signal() }
             return focused
@@ -255,7 +255,7 @@ public final class TerminalHost {
     }
 
     package func handleInput(_ event: KeyEvent, source: any TerminalPresentationSource) {
-        let result = engine.handleEvent(event, in: currentView(source))
+        let result = engine.handleEvent(event, in: currentView(source), tracksFocusDependencies: source.tracksFocusDependencies)
         publishFocus(to: source)
         needsRepaint = true
         if case let .rebuild(action) = result {
@@ -277,7 +277,8 @@ public final class TerminalHost {
             _ = currentView(source)
             // Route each report against the effects of earlier events in the batch while output remains pending.
             engine.prepareMouseInput(width: size.columns, height: size.rows)
-            let result = engine.handleMouseEvent(mouse, copySelection: copySelection) { callback in
+            let result = engine.handleMouseEvent(mouse, copySelection: copySelection,
+                                                 tracksFocusDependencies: source.tracksFocusDependencies) { callback in
                 callback()
                 invalidate()
             }
@@ -301,7 +302,7 @@ public final class TerminalHost {
 
     @discardableResult
     public func focus(_ target: ScopedFocusTarget, in source: any TerminalPresentationSource) -> Bool {
-        let result = engine.focus(target.engineID, in: currentView(source))
+        let result = engine.focus(target.engineID, in: currentView(source), tracksFocusDependencies: source.tracksFocusDependencies)
         publishFocus(to: source)
         if result { needsRepaint = true; updateWakeup?.signal() }
         return result

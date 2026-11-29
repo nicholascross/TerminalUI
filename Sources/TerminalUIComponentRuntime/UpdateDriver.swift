@@ -3,6 +3,7 @@ final class UpdateDriver {
     private let schedule: ComponentRuntime.Scheduler
     var wake: () -> Void = {}
     var dirty: Set<String> = []
+    var mounts: [String: MountedComponent] = [:]
     var evaluating: MountedComponent?
     weak var applicationServices: (any ApplicationServices)?
     private var pending = false

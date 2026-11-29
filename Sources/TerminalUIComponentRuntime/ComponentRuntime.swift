@@ -27,10 +27,13 @@ final class MountedComponent {
     var dependencies: [ObjectIdentifier: any AnyStateSlot] = [:]
     var children: [LocalIdentity: MountedComponent] = [:]
     var orderedChildren: [MountedComponent] = []
+    var order = 0
+    var focusChildren: [MountedComponent] = []
     var content: Element = .spacer()
     var output: Element = .spacer()
     var revision: UInt64 = 0
-    var bodyRevision: UInt64 = 0
+    var contentRevision: UInt64 = 0
+    var envelopeObserverCount = 0
     var registrations: [BehaviorAddress: ElementBehavior] = [:]
     var actionHandlers: [@MainActor (UIAction) -> Bool] = []
     var localIDs: [String: String] = [:]
@@ -38,6 +41,11 @@ final class MountedComponent {
     var focusTargets: [(value: ViewID, id: String)] = []
     var focusValueObservers: [FocusValueObserver] = []
     fileprivate var observedFocusValues: [Int: ObservedFocusValue] = [:]
+
+    var participatesInFocus: Bool {
+        !focusTargets.isEmpty || !focusValueObservers.isEmpty || !focusChildren.isEmpty
+            || registrations[BehaviorAddress(event: .focus, id: "")] != nil
+    }
 
     init(identity: String, parent: MountedComponent?, descriptor: (any ComponentDescriptor)? = nil) {
         self.identity = identity
@@ -55,6 +63,7 @@ final class MountedComponent {
     func unmount(driver: UpdateDriver) {
         if descriptor != nil { driver.metrics.unmounts += 1 }
         driver.dirty.remove(identity)
+        driver.mounts.removeValue(forKey: identity)
         unsubscribe()
         for task in tasks.values { task.cancel() }
         tasks.removeAll()
@@ -67,6 +76,7 @@ final class MountedComponent {
         }
         children.removeAll()
         orderedChildren.removeAll()
+        focusChildren.removeAll()
         registrations.removeAll()
         actionHandlers.removeAll()
         localIDs.removeAll()
@@ -100,6 +110,8 @@ package final class ComponentRuntime {
     private var currentTerminalSize = TerminalSize(columns: 0, rows: 0)
     private var terminalSizeSlot: StateSlot<TerminalSize>?
     private var generation: UInt64 = 0
+    private var dirtyChildren: [String: [MountedComponent]] = [:]
+    private var rebuildingRoot = false
     package private(set) var revision: UInt64 = 0
     package var hasPendingUpdates: Bool {
         !initialized || invalidated || !driver.dirty.isEmpty
@@ -152,6 +164,15 @@ package final class ComponentRuntime {
         if canRebuild { invalidated = false }
         driver.consume()
         let previousRevision = revision
+        rebuildingRoot = rebuildRoot
+        var marked: Set<String> = []
+        for id in driver.dirty {
+            var record = driver.mounts[id] ?? (id == root.identity ? root : nil)
+            while let current = record, marked.insert(current.identity).inserted, let parent = current.parent {
+                dirtyChildren[parent.identity, default: []].append(current)
+                record = parent
+            }
+        }
         if rebuildRoot || !initialized {
             evaluate(root)
             initialized = true
@@ -159,9 +180,13 @@ package final class ComponentRuntime {
         } else if refresh(root) {
             revision &+= 1
         }
-        focusSelection?.write(currentFocusSelection())
-        if revision != previousRevision { shortcutHintsSlot?.write(currentShortcutHints()) }
-        for notify in focusValueNotifications(root) { notify() }
+        rebuildingRoot = false
+        dirtyChildren.removeAll(keepingCapacity: true)
+        if revision != previousRevision {
+            focusSelection?.write(currentFocusSelection())
+            shortcutHintsSlot?.write(currentShortcutHints())
+            for notify in focusValueNotifications(root) { notify() }
+        }
         return root.output
     }
 
@@ -173,6 +198,7 @@ package final class ComponentRuntime {
         record.actionIDs.removeAll()
         record.focusTargets.removeAll()
         record.focusValueObservers = record.envelope.focusValueObservers
+        record.envelopeObserverCount = record.focusValueObservers.count
         driver.dirty.remove(record.identity)
         let raw: Element
         if let descriptor = record.descriptor {
@@ -197,7 +223,6 @@ package final class ComponentRuntime {
         record.children = nextChildren
         record.orderedChildren = order
         record.observedFocusValues = record.observedFocusValues.filter { $0.key < record.focusValueObservers.count }
-        record.bodyRevision &+= 1
         revise(record)
     }
 
@@ -212,21 +237,37 @@ package final class ComponentRuntime {
         if case .component(let descriptor) = element.kind {
             let local = LocalIdentity(path: path, type: descriptor.componentType)
             let child: MountedComponent
+            var retainsBody = false
             if let old = owner.children[local] {
                 child = old
+                if !rebuildingRoot, element.deferredModifiers.isEmpty, old.envelope.deferredModifiers.isEmpty,
+                   let previous = old.descriptor, !driver.dirty.contains(old.identity) {
+                    retainsBody = UIEvaluationPhase.perform("component input comparison") {
+                        descriptor.hasSameInputs(as: previous)
+                    }
+                }
             } else {
                 generation &+= 1
                 driver.metrics.mounts += 1
                 child = MountedComponent(identity: root.identity + "/" + String(generation), parent: owner, descriptor: descriptor)
+                driver.mounts[child.identity] = child
             }
             driver.metrics.componentReconciliations += 1
             child.descriptor = descriptor
             child.envelope = element
             if element.viewID != nil { child.envelope.visibilityID = child.identity + "/@view" }
             next[local] = child
+            child.order = order.count
             order.append(child)
-            // New input values and callbacks always replace old captures.
-            evaluate(child)
+            if retainsBody {
+                // The incoming envelope and observers are current even when the body can be reused.
+                child.focusValueObservers.replaceSubrange(0..<child.envelopeObserverCount, with: element.focusValueObservers)
+                if child.envelopeObserverCount != element.focusValueObservers.count { child.observedFocusValues.removeAll() }
+                child.envelopeObserverCount = element.focusValueObservers.count
+                if !refresh(child) { publish(child) }
+            } else {
+                evaluate(child)
+            }
             return child.output
         }
         var value = scope(element, owner: owner)
@@ -243,14 +284,22 @@ package final class ComponentRuntime {
             evaluate(record)
             return true
         }
+        guard let affected = dirtyChildren[record.identity] else { return false }
         var replacements: [String: Element] = [:]
-        for child in record.orderedChildren where refresh(child) {
+        for child in affected.sorted(by: { $0.order < $1.order }) where refresh(child) {
             replacements[child.identity] = child.output
         }
         guard !replacements.isEmpty else { return false }
         func replace(_ value: Element) -> Element {
-            if case .boundary(let boundary, _) = value.kind { return replacements[boundary.identity] ?? value }
-            return value.replacingChildren(value.children.map(replace))
+            if case .boundary(let boundary, _) = value.kind {
+                if let replacement = replacements[boundary.identity] { return replacement }
+                return value
+            }
+            let indices = value.childIndices(for: .component)
+            guard !indices.isEmpty else { return value }
+            var children = value.children
+            for index in indices { children[index] = replace(children[index]) }
+            return value.replacingChildren(children)
         }
         record.content = replace(record.content)
         revise(record)
@@ -258,11 +307,18 @@ package final class ComponentRuntime {
     }
 
     private func revise(_ record: MountedComponent) {
+        record.focusChildren = record.orderedChildren.filter(\.participatesInFocus)
+        record.contentRevision &+= 1
+        publish(record)
+    }
+
+    private func publish(_ record: MountedComponent) {
         record.revision &+= 1
         if record.descriptor == nil {
             record.output = record.content
         } else {
-            record.output = record.envelope.resolvedBoundary(.init(identity: record.identity, revision: record.revision), body: record.content)
+            let boundary = ComponentBoundary(identity: record.identity, revision: record.revision, contentRevision: record.contentRevision)
+            record.output = record.envelope.resolvedBoundary(boundary, body: record.content)
         }
     }
 
@@ -273,7 +329,7 @@ package final class ComponentRuntime {
         let address = BehaviorAddress(event: .focus, id: "")
         func handlers(_ record: MountedComponent) -> [ElementBehavior] {
             let own = record.registrations[address].map { [$0] } ?? []
-            return own + record.orderedChildren.flatMap(handlers)
+            return own + record.focusChildren.flatMap(handlers)
         }
         // A callback may resolve new output. Snapshot registrations and values before delivery.
         let raw = handlers(root)
@@ -283,7 +339,7 @@ package final class ComponentRuntime {
     }
 
     private func focusValueNotifications(_ record: MountedComponent) -> [@MainActor () -> Void] {
-        let targets = record.focusValueObservers.isEmpty ? [] : records(from: record).flatMap(\.focusTargets)
+        let targets = record.focusValueObservers.isEmpty ? [] : focusRecords(from: record).flatMap(\.focusTargets)
         var notifications: [@MainActor () -> Void] = []
         for (index, observer) in record.focusValueObservers.enumerated() {
             let value = targets.first {
@@ -298,7 +354,7 @@ package final class ComponentRuntime {
                 observer.invoke(value)
             }
         }
-        return notifications + record.orderedChildren.flatMap(focusValueNotifications)
+        return notifications + record.focusChildren.flatMap(focusValueNotifications)
     }
 
     package func handle(_ action: UIAction) -> Bool {
@@ -377,13 +433,17 @@ package final class ComponentRuntime {
         [start] + start.orderedChildren.flatMap { records(from: $0) }
     }
 
+    private func focusRecords(from start: MountedComponent) -> [MountedComponent] {
+        [start] + start.focusChildren.flatMap { focusRecords(from: $0) }
+    }
+
     private func lookupRoot(_ scope: ViewScope?) -> MountedComponent? {
         if let scope { return records(from: root).first { $0.identity == scope.identity } }
         return root
     }
 
     private func currentFocusSelection() -> FocusSelection {
-        for record in records(from: root) {
+        for record in focusRecords(from: root) {
             guard let value = record.focusTargets.first(where: { $0.id == currentFocus?.engineID })?.value else { continue }
             var scopes: [String] = []
             var ancestor: MountedComponent? = record
@@ -417,8 +477,9 @@ package final class ComponentRuntime {
         guard let id = currentFocus?.engineID else { return "" }
         func hints(in element: Element) -> String? {
             if element.controlID == id { return element.focusedShortcutHints }
-            for child in element.children {
-                if let result = hints(in: child) { return result }
+            let children = element.children
+            for index in element.childIndices(for: .navigation) {
+                if let result = hints(in: children[index]) { return result }
             }
             return nil
         }
@@ -427,7 +488,7 @@ package final class ComponentRuntime {
 
     package func focusTarget(value: ViewID, in scope: ViewScope?) -> ScopedFocusTarget? {
         guard let start = lookupRoot(scope) else { return nil }
-        let matches = records(from: start).flatMap(\.focusTargets).filter { $0.value == value }
+        let matches = focusRecords(from: start).flatMap(\.focusTargets).filter { $0.value == value }
         guard matches.count <= 1 else {
             driver.diagnostic("Ambiguous focus target")
             return nil
@@ -486,7 +547,8 @@ package final class ComponentRuntime {
         func visibleID(_ element: Element, visible: Bool) -> Bool {
             let visible = visible && element.isVisible
             if element.visibilityID == record.identity + "/@view" { return visible }
-            return element.children.contains { visibleID($0, visible: visible) }
+            let children = element.children
+            return element.childIndices(for: .reveal).contains { visibleID(children[$0], visible: visible) }
         }
         return visibleID(root.output, visible: true) ? record.identity + "/@view" : nil
     }

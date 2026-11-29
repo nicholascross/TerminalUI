@@ -9,15 +9,22 @@ package enum CompositionAddress: Hashable {
 @MainActor
 package protocol ComponentDescriptor {
     var componentType: ObjectIdentifier { get }
+    func hasSameInputs(as previous: any ComponentDescriptor) -> Bool
     func body(context: AnyObject) -> Element
+}
+
+extension ComponentDescriptor {
+    package func hasSameInputs(as previous: any ComponentDescriptor) -> Bool { false }
 }
 
 package struct ComponentBoundary: Equatable {
     package let identity: String
     package let revision: UInt64
-    package init(identity: String, revision: UInt64) {
+    package let contentRevision: UInt64
+    package init(identity: String, revision: UInt64, contentRevision: UInt64? = nil) {
         self.identity = identity
         self.revision = revision
+        self.contentRevision = contentRevision ?? revision
     }
 }
 

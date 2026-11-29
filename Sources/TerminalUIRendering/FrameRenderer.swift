@@ -11,7 +11,7 @@ struct RenderEnvironment {
 /// Owns the live scene and the lifetime of its published input geometry.
 final class FrameRenderer {
     private enum Repaint {
-        case full, target(RepaintTarget), targets([RepaintTarget]), selection
+        case idle, full, target(RepaintTarget), targets([RepaintTarget]), selection
     }
 
     let states: WidgetStateStore
@@ -25,6 +25,9 @@ final class FrameRenderer {
     private var retainedCanvas: Canvas?
     private var pendingRepaint = Repaint.full
     private(set) var hasLayoutDamage = false
+    private var hasDeclarationDamage = false
+    private var composedFocusID: String?
+    private var needsFocusReveal = false
     private var visibilityTarget: String?
     private var preparedSurfaces: [ObjectIdentifier: PreparedSurface] = [:]
     private var resolvedNavigation: Element?
@@ -64,7 +67,8 @@ final class FrameRenderer {
                 .resolveParticipation(size: size)
         }
         participationSize = size
-        return navigationRoot(for: root.element)
+        resolvedNavigationRevision = nil
+        return resolvedNavigation(in: root)
     }
 
     func changedNavigationAfterPlacement() -> Element? {
@@ -78,10 +82,14 @@ final class FrameRenderer {
         layoutRoot?.navigationProjection(of: declaration)
     }
 
+    var currentNavigation: Element? {
+        layoutRoot.map { resolvedNavigation(in: $0) }
+    }
+
     private func resolvedNavigation(in root: LayoutNode) -> Element {
         let revision = statistics.placementOmissionRevision
         if resolvedNavigationRevision != revision {
-            let navigation = navigationProjection(of: root.element) ?? root.element
+            let navigation = navigationRoot(for: root.element)
             resolvedNavigation = navigation
             resolvedModalID = tree.modal(navigation)?.modalID
             resolvedNavigationRevision = revision
@@ -169,6 +177,7 @@ final class FrameRenderer {
         retainedCanvas = nil
         pendingRepaint = .full
         hasLayoutDamage = false
+        hasDeclarationDamage = false
     }
 
     func repaint(_ target: RepaintTarget) {
@@ -177,13 +186,19 @@ final class FrameRenderer {
         case let .node(node): preparedSurfaces.removeValue(forKey: ObjectIdentifier(node))
         case .state: preparedSurfaces.removeAll()
         }
+        queueRepaint(target)
+    }
+
+    private func queueRepaint(_ target: RepaintTarget) {
         switch pendingRepaint {
+        case .full: break
+        case let .target(previous) where previous == target: break
         case let .target(previous) where previous != target:
             pendingRepaint = .targets([previous, target])
         case var .targets(targets):
             if !targets.contains(target) {
                 targets.append(target)
-                pendingRepaint = .targets(targets)
+                pendingRepaint = targets.count > 64 ? .full : .targets(targets)
             }
         default: pendingRepaint = .target(target)
         }
@@ -191,7 +206,7 @@ final class FrameRenderer {
 
     func repaintTextSelection() {
         switch pendingRepaint {
-        case .target, .targets: break
+        case .target, .targets, .full: break
         default: pendingRepaint = .selection
         }
     }
@@ -201,16 +216,22 @@ final class FrameRenderer {
         invalidate()
     }
 
+    func resumeFocusReveal() { needsFocusReveal = true }
+
     @discardableResult
     func updateTree(_ element: Element) -> LayoutNode {
         participationSize = nil
-        invalidate()
+        invalidateGeometry()
         resolvedNavigationRevision = nil
         resolvedNavigation = nil
         revealBranches = nil
         focusContainment.removeAll(keepingCapacity: true)
         if let layoutRoot {
-            layoutRoot.update(element)
+            if layoutRoot.mouse == nil { invalidate() }
+            layoutRoot.update(element) { node in
+                hasDeclarationDamage = true
+                queueRepaint(.node(node))
+            }
             return layoutRoot
         }
         let root = LayoutNode(element, statistics: statistics)
@@ -221,7 +242,9 @@ final class FrameRenderer {
     /// A placed leaf can resolve new local input geometry without moving other elements.
     /// Selectable cell maps are produced by composition, so that mode uses the usual frame path.
     func prepareMouseGeometry(size: WidgetSize, environment: RenderEnvironment) -> Bool {
-        guard !hasLayoutDamage, !states.resources.tracksSelectableText, let root = layoutRoot, let retainedCanvas,
+        guard !hasLayoutDamage, !hasDeclarationDamage, !needsFocusReveal,
+              composedFocusID == environment.focusedID, !states.resources.tracksSelectableText,
+              let root = layoutRoot, let retainedCanvas,
               retainedCanvas.width == size.width, retainedCanvas.height == size.height else { return false }
         let targets: [RepaintTarget]
         switch pendingRepaint {
@@ -257,15 +280,25 @@ final class FrameRenderer {
 
     /// Paints without reconciling elements or invalidating measurements.
     func renderGrid(
-        width: Int, height: Int, environment: RenderEnvironment, onResolved: () -> Void = {},
+        width: Int, height: Int, environment: RenderEnvironment, reusesUnchangedFrame: Bool = false, onResolved: () -> Void = {},
     ) -> CellGrid {
         statistics.metrics.frames += 1
         var environment = environment
         environment.capturedPath = capturedSurface?.path ?? selectionSource?.placementPath ?? []
         let theme = environment.theme
         let previous = retainedCanvas.flatMap { $0.width == width && $0.height == height ? $0 : nil }
+        if previous != nil, let layoutRoot {
+            enqueueFocusDamage(in: layoutRoot, focusedID: environment.focusedID)
+        }
+        needsFocusReveal = false
         if case .selection = pendingRepaint, let previous, geometry != nil {
-            pendingRepaint = .full
+            pendingRepaint = .idle
+            onResolved()
+            return frame(from: previous, selection: textSelection, theme: theme)
+        }
+        if reusesUnchangedFrame, case .idle = pendingRepaint, let previous {
+            composedFocusID = environment.focusedID
+            if geometry == nil, let layoutRoot, width > 0, height > 0 { publishScene(layoutRoot, canvas: previous) }
             onResolved()
             return frame(from: previous, selection: textSelection, theme: theme)
         }
@@ -278,7 +311,8 @@ final class FrameRenderer {
         let repaintPaths: [[LayoutNode]]
         var canvas: Canvas
         if let previous = consume previous, let layoutRoot,
-           let paths = pathsForPendingRepaint(in: layoutRoot, theme: theme) {
+           let paths = pathsForPendingRepaint(in: layoutRoot, theme: theme),
+           !paths.contains(where: { $0.count == 1 }) {
             repaintPaths = paths
             canvas = previous
         } else {
@@ -298,22 +332,53 @@ final class FrameRenderer {
                     painter.paint(layoutRoot, canvas: &canvas, repaintPath: nil)
                 } else {
                     for path in repaintPaths {
-                        painter.paint(layoutRoot, canvas: &canvas, repaintPath: path[...], restoringAllocation: hasLayoutDamage)
+                        painter.paint(layoutRoot, canvas: &canvas, repaintPath: path[...],
+                                      restoringAllocation: hasLayoutDamage || hasDeclarationDamage)
                     }
                 }
             }
         }
         visibilityTarget = nil
-        pendingRepaint = .full
+        pendingRepaint = .idle
         hasLayoutDamage = false
+        hasDeclarationDamage = false
+        composedFocusID = environment.focusedID
         retainedCanvas = canvas
         if width > 0, height > 0, let layoutRoot {
-            let navigation = resolvedNavigation(in: layoutRoot)
-            geometry = FramePointerScene(root: layoutRoot, navigation: navigation, modalID: resolvedModalID,
-                                         cells: canvas.selectableCells, statistics: statistics, renderer: self)
+            publishScene(layoutRoot, canvas: canvas)
         }
         onResolved()
         return frame(from: canvas, selection: textSelection, theme: theme)
+    }
+
+    private func publishScene(_ root: LayoutNode, canvas: Canvas) {
+        let navigation = resolvedNavigation(in: root)
+        geometry = FramePointerScene(root: root, navigation: navigation, modalID: resolvedModalID,
+                                     cells: canvas.selectableCells, statistics: statistics, renderer: self)
+    }
+
+    private func enqueueFocusDamage(in root: LayoutNode, focusedID: String?) {
+        guard composedFocusID != focusedID || needsFocusReveal else { return }
+        if case .full = pendingRepaint { return }
+        let old = composedFocusID.map { VisibilityBranches(root: root, target: $0) }
+        let next = focusedID.map { VisibilityBranches(root: root, target: $0) }
+        func visit(_ node: LayoutNode) {
+            guard node.mouse != nil else { return }
+            let key = ObjectIdentifier(node)
+            let hadFocus = old?.nodes.contains(key) == true
+            let hasFocus = next?.nodes.contains(key) == true
+            guard hadFocus || hasFocus else { return }
+            let element = node.element
+            if element.viewport != nil || (hadFocus != hasFocus && element.container?.decoration != nil)
+                || element.controlID.map({ $0 == composedFocusID || $0 == focusedID }) == true {
+                queueRepaint(.node(node))
+                return
+            }
+            let previous = old?.children[key] ?? []
+            for child in previous { visit(child) }
+            for child in next?.children[key] ?? [] where !previous.contains(where: { $0 === child }) { visit(child) }
+        }
+        visit(root)
     }
 
     private func pathsForPendingRepaint(in root: LayoutNode, theme: Theme) -> [[LayoutNode]]? {
@@ -337,7 +402,7 @@ final class FrameRenderer {
     }
 
     private func checkingAllocation(for path: [LayoutNode], theme: Theme) -> [LayoutNode] {
-        guard hasLayoutDamage, path.count > 1 else { return path }
+        guard hasLayoutDamage || hasDeclarationDamage, path.count > 1 else { return path }
         return UIEvaluationPhase.perform("placement") { pathWithStableAncestors(path, theme: theme) }
     }
 

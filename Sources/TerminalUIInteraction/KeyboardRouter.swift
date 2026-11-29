@@ -23,8 +23,12 @@ package struct KeyboardRouter {
         let previousFocus = focus.focusedID
         focus.synchronize(root)
         var repaintTarget: WidgetStateKey?
+        var logicalOnly = false
         let effects = SurfaceInputEffects()
-        let result = handleKey(key, in: root, theme: theme, repaintTarget: &repaintTarget, effects: effects)
+        let result = handleKey(key, in: root, theme: theme, repaintTarget: &repaintTarget, effects: effects, logicalOnly: &logicalOnly)
+        if logicalOnly, let action = result.action { return .shortcut(action) }
+        if logicalOnly, previousFocus != focus.focusedID { return .focusChanged }
+        if logicalOnly { return .shortcut(nil) }
         if effects.needsLayout, let repaintTarget {
             return .invalidateLayout(repaintTarget, result: result)
         }
@@ -35,9 +39,10 @@ package struct KeyboardRouter {
     }
 
     private func handleKey(_ key: KeyEvent, in root: Element, theme: Theme, repaintTarget: inout WidgetStateKey?,
-                           effects: SurfaceInputEffects) -> UIEventResult {
+                           effects: SurfaceInputEffects, logicalOnly: inout Bool) -> UIEventResult {
         let active = tree.modal(root) ?? root
         if let result = shortcuts.route(key, in: root, active: active) {
+            logicalOnly = true
             if let action = result.action,
                let group = tree.focusGroup(in: active, matching: { group, delegate, policy in
                    guard let id = delegate.controlID else { return false }
@@ -55,6 +60,7 @@ package struct KeyboardRouter {
         }
         if !controls.contains(where: { $0.0 == focus.focusedID }) { focus.setFocus(controls[0].0) }
         if key == .tab || key == .backTab {
+            logicalOnly = true
             let index = controls.firstIndex(where: { $0.0 == focus.focusedID }) ?? 0
             focus.setFocus(controls[(index + (key == .tab ? 1 : controls.count - 1)) % controls.count].0)
             return .rebuild(action: nil)
@@ -62,6 +68,7 @@ package struct KeyboardRouter {
         if key == .escape, let id = active.modalID { return .rebuild(action: .dismissRequested(id)) }
         guard let control = controls.first(where: { $0.0 == focus.focusedID })?.1 else { return .rebuild(action: nil) }
         if let binding = control.focusKeyActions.first(where: { $0.key == key }) {
+            logicalOnly = true
             if controls.contains(where: { $0.0 == binding.destination }) { focus.setFocus(binding.destination) }
             return .rebuild(action: nil)
         }
