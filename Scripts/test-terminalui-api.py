@@ -113,7 +113,7 @@ struct OneChild: ElementLayout {
 @main struct Main {
     @MainActor static func main() {
         let app = Legacy()
-        let source = LegacyApplicationPresentation(app)
+        let source = RawApplicationPresentation(app)
         precondition(TerminalHost().preview(source)[0].hasPrefix(" engine"))
         let engine = UIEngine()
         let root = app.view()

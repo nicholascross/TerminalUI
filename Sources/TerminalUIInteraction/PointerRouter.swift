@@ -152,16 +152,14 @@ package final class PointerRouter {
             pressed = nil
         }
         if effects.needsLayout {
-            let response = focusChanged ? .rebuild(action: result?.action) : (result ?? .repaint)
-            return .pointer(recipient.damage, needsLayout: true, result: response)
+            return .pointer(recipient.damage, needsLayout: true, result: result ?? .repaint)
         }
-        if focusChanged, result == nil { return .focusChanged }
-        if focusChanged { return .rebuild(result?.action) }
         switch result {
         case .repaint: return .pointer(recipient.damage)
         case let .rebuild(action): return .pointer(recipient.damage, result: .rebuild(action: action))
         case nil:
             if effects.requestedOffset != nil { return .pointer(recipient.damage) }
+            if focusChanged { return .focusChanged }
             return effects.capture == nil ? nil : .unchanged
         }
     }

@@ -57,6 +57,7 @@ struct TerminalHostRenderingTests {
         #expect(app.viewCalls == 3)
 
         let focused = HostTestApplication { .text("unused") }
+        focused.onFocus = { if $0 == "button" { host.invalidate() } }
         focused.makeView = {
             .column([
                 .scrollView(id: "scroll", content: .paragraph("one\ntwo\nthree\nfour")).height(.fixed(2)),
@@ -74,7 +75,39 @@ struct TerminalHostRenderingTests {
         #expect(focused.viewCalls == 3)
     }
 
-    @Test func `invalidation resize theme focus visibility and reset rebuild and coalesce`() throws {
+    @Test(arguments: [false, true], [false, true])
+    func `focus repaints controls and lets raw apps request a rebuild`(usesMouse: Bool, requestsRebuild: Bool) throws {
+        let host = TerminalHost(configuration: .init(mouseEnabled: usesMouse))
+        let size = TerminalSize(columns: 20, rows: 3)
+        var caption = "none"
+        var notifications: [String?] = []
+        let app = HostTestApplication {
+            .column([.button("First", id: "first"), .button("Second", id: "second"), .text("Focus: \(caption)")])
+        }
+        app.onFocus = { id in
+            notifications.append(id)
+            guard requestsRebuild, let id, id != caption else { return }
+            caption = id
+            host.invalidate()
+        }
+        let initial = try #require(host.renderIfNeeded(app, size: size))
+        #expect(initial.lines[0].hasPrefix(">[First]"))
+        #expect(initial.lines[2].hasPrefix(requestsRebuild ? "Focus: first" : "Focus: none"))
+        if usesMouse {
+            host.handleInput(.mouse(.init(.press, column: 2, row: 1)), application: app)
+        } else {
+            host.handleInput(.tab, application: app)
+        }
+        let frame = try #require(host.renderIfNeeded(app, size: size))
+        #expect(frame.lines[0].hasPrefix(" [First]"))
+        #expect(frame.lines[1].hasPrefix(">[Second]"))
+        #expect(frame.lines[2].hasPrefix(requestsRebuild ? "Focus: second" : "Focus: none"))
+        #expect(notifications == ["first", "second"])
+        #expect(app.viewCalls == (requestsRebuild ? 3 : 1))
+        #expect(app.actions.isEmpty)
+    }
+
+    @Test func `invalidation resize theme visibility and reset rebuild and coalesce`() throws {
         let host = TerminalHost()
         let root = Element.scrollView(id: "scroll", content: .paragraph("one\ntwo\nthree\nfour").id("tail"))
         let app = HostTestApplication { root }
@@ -94,13 +127,13 @@ struct TerminalHostRenderingTests {
         #expect(app.viewCalls == 4)
         #expect(host.focus("scroll", in: root))
         _ = try #require(host.renderIfNeeded(app, size: larger))
-        #expect(app.viewCalls == 5)
+        #expect(app.viewCalls == 4)
         host.keepVisible("tail")
         _ = try #require(host.renderIfNeeded(app, size: larger))
-        #expect(app.viewCalls == 6)
+        #expect(app.viewCalls == 5)
         host.resetState(for: "scroll")
         _ = try #require(host.renderIfNeeded(app, size: larger))
-        #expect(app.viewCalls == 7)
+        #expect(app.viewCalls == 6)
     }
 
     @Test func `zero terminal dimensions defer invalidation without losing it`() throws {
@@ -145,6 +178,7 @@ private final class HostTestApplication: TerminalApplication {
     var viewCalls = 0
     var actions: [UIAction] = []
     var value = ""
+    var onFocus: (String?) -> Void = { _ in }
 
     init(_ makeView: @escaping () -> Element) { self.makeView = makeView }
 
@@ -157,6 +191,8 @@ private final class HostTestApplication: TerminalApplication {
         actions.append(action)
         if case .textChanged(_, let value) = action { self.value = value }
     }
+
+    func focusDidChange(_ id: String?) { onFocus(id) }
 }
 
 private final class HostWidgetProbe {

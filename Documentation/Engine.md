@@ -48,6 +48,18 @@ struct NotesMain {
 
 Apply text and selection actions synchronously in `handle(_:)`. Call `host.invalidate()` when data changes outside an action. Keep `view()` free of side effects and inexpensive to rebuild.
 
+### Focus-dependent content
+
+The host redraws built-in focus indicators and reveals the focused control automatically. If `view()` builds content from focus, implement `focusDidChange(_:)` and call `host.invalidate()` when that content changes. The callback receives the focused control ID, or `nil` when focus leaves all controls.
+
+```swift
+func focusDidChange(_: String?) {
+    host.invalidate()
+}
+```
+
+When upgrading a raw app that reads `host.focusedID` inside `view()`, add this callback so the new declaration is available for the same frame. If you construct the raw presentation adapter directly, use `RawApplicationPresentation` in place of `LegacyApplicationPresentation`.
+
 Run `swift run EngineDemo` for a complete example; its [README](../Examples/EngineDemo/README.md) describes the controls.
 
 ## IDs, input and scrolling

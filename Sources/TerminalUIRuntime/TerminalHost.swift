@@ -18,12 +18,11 @@ public final class TerminalHost {
     private let engine: UIEngine
     private var needsRepaint = true
     private var needsViewRebuild = true
-    private var retainedRoot: Element?
     private var stopped = false
     private var running = false
     private var inputSize: TerminalSize?
-    private var legacySource: LegacyApplicationPresentation?
-    private var legacyID: ObjectIdentifier?
+    private var applicationSource: RawApplicationPresentation?
+    private var applicationID: ObjectIdentifier?
     private var sourceID: ObjectIdentifier?
     private weak var activeSource: (any TerminalPresentationSource)?
     private var lastNotifiedFocus: ScopedFocusTarget?
@@ -32,12 +31,13 @@ public final class TerminalHost {
     private var commandRequest: CommandRequest?
     public private(set) var frameWriteCount = 0
 
-    private func presentation(_ application: any TerminalApplication) -> LegacyApplicationPresentation {
-        if legacyID != ObjectIdentifier(application) {
-            legacyID = ObjectIdentifier(application)
-            legacySource = LegacyApplicationPresentation(application)
+    private func presentation(_ application: any TerminalApplication) -> RawApplicationPresentation {
+        let id = ObjectIdentifier(application)
+        if applicationID != id {
+            applicationID = id
+            applicationSource = RawApplicationPresentation(application)
         }
-        return legacySource!
+        return applicationSource!
     }
 
     public init(configuration: TerminalConfiguration = .init(), theme: Theme = .init()) {
@@ -87,7 +87,7 @@ public final class TerminalHost {
     public func focus(_ id: String, in root: Element) -> Bool {
         let result = engine.focus(id, in: root)
         if let activeSource { publishFocus(to: activeSource) }
-        if result { invalidate() }
+        if result { needsRepaint = true; updateWakeup?.signal() }
         return result
     }
 
@@ -174,7 +174,7 @@ public final class TerminalHost {
         }, focus: { [weak self, weak source] id, root in
             guard let self, let source, self.activeSource === source else { return false }
             self.installPresentation(root, source: source)
-            let focused = self.engine.focus(id, in: root, tracksFocusDependencies: source.tracksFocusDependencies)
+            let focused = self.engine.focusInInstalledTree(id)
             self.publishFocus(to: source)
             if focused { self.needsRepaint = true; self.updateWakeup?.signal() }
             return focused
@@ -201,26 +201,29 @@ public final class TerminalHost {
     /// Resolves a frame using the host's focus and theme without acquiring a TTY.
     public func preview(_ source: any TerminalPresentationSource, width: Int = 80, height: Int = 24) -> [String] {
         setPreviewSize(width: width, height: height)
-        _ = currentView(source)
+        resolvePresentation(source)
         let frame = engine.repaintGrid(width: width, height: height)
         publishFocus(to: source)
         return frame.lines
     }
 
-    private func currentView(_ source: any TerminalPresentationSource) -> Element {
+    private func resolvePresentation(_ source: any TerminalPresentationSource) {
         connect(source)
         if let inputSize { source.sizeDidChange(inputSize) }
-        var root = source.resolve(invalidateRoot: needsViewRebuild)
-        needsViewRebuild = false
-        while true {
+        func resolve() {
+            let invalidateRoot = needsViewRebuild
+            needsViewRebuild = false
+            let root = source.resolve(invalidateRoot: invalidateRoot)
             installPresentation(root, source: source)
             publishFocus(to: source)
-            guard source.hasPendingUpdates else { return root }
-            // Focus feedback can dirty component state. Resolve it before dispatch or painting.
+        }
+        resolve()
+        // Focus observers can write component state or ask the host to rebuild raw declarations.
+        while needsViewRebuild || source.hasPendingUpdates {
             let previousRevision = source.revision
-            root = source.resolve(invalidateRoot: false)
+            resolve()
             // A transaction can deliberately defer resolution until its outermost scope exits.
-            if source.revision == previousRevision { return root }
+            if source.revision == previousRevision { return }
         }
     }
 
@@ -228,7 +231,6 @@ public final class TerminalHost {
         let size = inputSize.map { WidgetSize(width: $0.columns, height: $0.rows) }
         if sourceRevision != source.revision {
             sourceRevision = source.revision
-            retainedRoot = root
             engine.updateTree(root, size: size)
         }
         if let size { engine.prepareNavigation(size: size) }
@@ -243,7 +245,7 @@ public final class TerminalHost {
         if inputSize != size { needsRepaint = true }
         inputSize = size
         guard needsRepaint || source.hasPendingUpdates, size.columns > 0, size.rows > 0 else { return nil }
-        _ = currentView(source)
+        resolvePresentation(source)
         needsRepaint = false
         let frame = engine.repaintGrid(width: size.columns, height: size.rows)
         publishFocus(to: source)
@@ -255,7 +257,8 @@ public final class TerminalHost {
     }
 
     package func handleInput(_ event: KeyEvent, source: any TerminalPresentationSource) {
-        let result = engine.handleEvent(event, in: currentView(source), tracksFocusDependencies: source.tracksFocusDependencies)
+        resolvePresentation(source)
+        let result = engine.handleEventInInstalledTree(event)
         publishFocus(to: source)
         needsRepaint = true
         if case let .rebuild(action) = result {
@@ -274,11 +277,10 @@ public final class TerminalHost {
         case let .key(key): handleInput(key, source: source)
         case let .mouse(mouse):
             guard configuration.mouseEnabled, let size = inputSize, size.columns > 0, size.rows > 0 else { return }
-            _ = currentView(source)
+            resolvePresentation(source)
             // Route each report against the effects of earlier events in the batch while output remains pending.
             engine.prepareMouseInput(width: size.columns, height: size.rows)
-            let result = engine.handleMouseEvent(mouse, copySelection: copySelection,
-                                                 tracksFocusDependencies: source.tracksFocusDependencies) { callback in
+            let result = engine.handleMouseEvent(mouse, copySelection: copySelection) { callback in
                 callback()
                 invalidate()
             }
@@ -302,7 +304,8 @@ public final class TerminalHost {
 
     @discardableResult
     public func focus(_ target: ScopedFocusTarget, in source: any TerminalPresentationSource) -> Bool {
-        let result = engine.focus(target.engineID, in: currentView(source), tracksFocusDependencies: source.tracksFocusDependencies)
+        resolvePresentation(source)
+        let result = engine.focusInInstalledTree(target.engineID)
         publishFocus(to: source)
         if result { needsRepaint = true; updateWakeup?.signal() }
         return result

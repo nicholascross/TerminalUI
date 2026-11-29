@@ -164,7 +164,7 @@ struct TargetedRepaintTests {
     }
 
     @Test(arguments: ["theme", "visibility", "reset", "focus"])
-    func `engine state changes discard the previous frame`(_ change: String) {
+    func `engine state changes recompose the affected regions`(_ change: String) {
         let probe = RepaintProbe()
         let root = Element.column([
             .scrollView(id: "scroll", content: .paragraph("one\ntwo\nthree\nfour").id("tail")).height(.fixed(2)),
@@ -185,7 +185,7 @@ struct TargetedRepaintTests {
         }
         let draws = probe.draws
         let actual = engine.repaintGrid(width: 20, height: 4)
-        #expect(probe.draws == draws + 1)
+        #expect(probe.draws == draws + (change == "focus" ? 0 : 1))
         #expect(actual == reference.renderGrid(root, width: 20, height: 4))
     }
 

@@ -2,9 +2,9 @@ public import TerminalUICore
 
 public typealias TerminalApplication = TerminalUICore.TerminalApplication
 
-/// Preserves conservative view rebuilding for action-driven applications.
+/// Adapts action-driven applications to the presentation lifecycle.
 @MainActor
-public final class LegacyApplicationPresentation: TerminalPresentationSource {
+public final class RawApplicationPresentation: TerminalPresentationSource {
     private let application: any TerminalApplication
     private var root: Element?
     public private(set) var revision: UInt64 = 0
@@ -20,4 +20,8 @@ public final class LegacyApplicationPresentation: TerminalPresentationSource {
         return root!
     }
     public func handle(_ action: UIAction) { application.handle(action); root = nil }
+
+    public func focusDidChange(_ target: ScopedFocusTarget?) {
+        application.focusDidChange(target?.engineID)
+    }
 }

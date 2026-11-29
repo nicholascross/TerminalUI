@@ -52,18 +52,22 @@ public final class UIEngine {
     /// Focuses an enabled, visible control in the active tree. Returns false if it cannot receive focus.
     @discardableResult
     public func focus(_ id: String, in root: Element) -> Bool {
-        focus(id, in: root, tracksFocusDependencies: false)
+        focus(id) { renderer.navigationRoot(for: root) }
     }
 
     @discardableResult
-    package func focus(_ id: String, in root: Element, tracksFocusDependencies: Bool) -> Bool {
+    package func focusInInstalledTree(_ id: String) -> Bool {
+        focus(id) { renderer.currentNavigation }
+    }
+
+    private func focus(_ id: String, navigating resolveNavigation: () -> Element?) -> Bool {
         resolvePendingLayout()
-        let navigation = navigation(for: root, isInstalled: tracksFocusDependencies)
+        guard let navigation = resolveNavigation() else { return false }
         synchronizeFocus(navigation)
         guard focusManager.requestFocus(id, in: navigation) else { return false }
         cancelPointerPress()
         resumeAutomaticVisibility()
-        if tracksFocusDependencies { renderer.invalidateGeometry() } else { renderer.invalidate() }
+        renderer.invalidateGeometry()
         return true
     }
 
@@ -91,18 +95,22 @@ public final class UIEngine {
 
     /// Handles input and identifies changes that can reuse the retained tree.
     public func handleEvent(_ key: KeyEvent, in root: Element) -> UIEventResult {
-        handleEvent(key, in: root, tracksFocusDependencies: false)
+        handleEvent(key) { renderer.navigationRoot(for: root) }
     }
 
-    package func handleEvent(_ key: KeyEvent, in root: Element, tracksFocusDependencies: Bool) -> UIEventResult {
+    package func handleEventInInstalledTree(_ key: KeyEvent) -> UIEventResult {
+        handleEvent(key) { renderer.currentNavigation }
+    }
+
+    private func handleEvent(_ key: KeyEvent, navigating resolveNavigation: () -> Element?) -> UIEventResult {
         let cancelledCapture = key == .escape && pointer.captureConsumesEscape
         cancelPointerPress()
         if cancelledCapture { return .repaint }
         resolvePendingLayout()
-        states.resumeAutomaticVisibility()
+        resumeAutomaticVisibility()
         renderer.invalidateGeometry()
-        return apply(keyboard.handle(key, in: navigation(for: root, isInstalled: tracksFocusDependencies), theme: theme),
-                     tracksFocusDependencies: tracksFocusDependencies)
+        guard let navigation = resolveNavigation() else { return .repaint }
+        return apply(keyboard.handle(key, in: navigation, theme: theme))
     }
 
     /// Routes mouse input against the current rendered tree. Render again after geometry-changing input.
@@ -113,7 +121,6 @@ public final class UIEngine {
 
     package func handleMouseEvent(
         _ mouse: MouseEvent, copySelection: (String) -> Void,
-        tracksFocusDependencies: Bool = false,
         commit: (_ callback: @MainActor () -> Void) -> Void = { _ in },
     ) -> UIEventResult {
         let geometry = renderer.geometry
@@ -121,7 +128,7 @@ public final class UIEngine {
         let outcome = pointer.handle(mouse, scene: geometry, theme: theme)
         if hadManualVisibility && !states.hasManualVisibility { renderer.resumeFocusReveal() }
         if case let .textSelection(copy?) = outcome, !copy.isEmpty { copySelection(copy) }
-        return apply(outcome, tracksFocusDependencies: tracksFocusDependencies, notifyResize: commit)
+        return apply(outcome, notifyResize: commit)
     }
 
     /// Returns a snapshot without terminal control sequences.
@@ -142,11 +149,6 @@ public final class UIEngine {
         synchronizeFocus(renderer.currentNavigation ?? element, preservingSelection: true)
         states.evictInactive(excluding: Set(tree.stateKeys(element)))
         pointer.reconcileSelection()
-    }
-
-    private func navigation(for root: Element, isInstalled: Bool) -> Element {
-        if isInstalled, let current = renderer.currentNavigation { return current }
-        return renderer.navigationRoot(for: root)
     }
 
     /// Resolve allocation-dependent focus before the host observes it or delivers input.
@@ -215,24 +217,19 @@ public final class UIEngine {
     }
 
     private func apply(
-        _ outcome: InteractionOutcome, tracksFocusDependencies: Bool = false,
+        _ outcome: InteractionOutcome,
         notifyResize: (_ callback: @MainActor () -> Void) -> Void = { _ in },
     ) -> UIEventResult {
         switch outcome {
-        case .unchanged: break
+        case .unchanged, .shortcut: break
         case let .repaint(target): renderer.repaint(.state(target))
         case .rebuild: renderer.invalidate()
-        case .focusChanged, .shortcut:
-            if !tracksFocusDependencies { renderer.invalidate() }
+        case .focusChanged: renderer.invalidateGeometry()
         case .textSelection: renderer.repaintTextSelection()
         case let .invalidateLayout(target, _): renderer.invalidateLayout(for: .state(target))
         case let .pointer(damage, needsLayout, _): damage.apply(needsLayout)
         case let .resize(apply, notify):
             if apply(), let notify { notifyResize(notify) }
-        }
-        if tracksFocusDependencies {
-            if case .focusChanged = outcome { return .repaint }
-            if case .shortcut(nil) = outcome { return .repaint }
         }
         return outcome.event
     }

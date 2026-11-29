@@ -109,7 +109,7 @@ struct ComponentTests {
 
     @Test func `keyed reorder hidden mount and removal keep correct generations`() throws {
         let fixture = Fixture()
-        let app = ComponentApplication(legacy: fixture, schedule: { _ in }, diagnostic: { fixture.probe.diagnostics.append($0) })
+        let app = ComponentApplication(rawApplication: fixture, schedule: { _ in }, diagnostic: { fixture.probe.diagnostics.append($0) })
         _ = app.resolve()
         let a = try #require(fixture.probe.bindings["a"])
         let b = try #require(fixture.probe.bindings["b"])
@@ -138,7 +138,7 @@ struct ComponentTests {
 
     @Test func `child only writes do not evaluate parent or sibling and callbacks refresh inputs`() throws {
         let fixture = Fixture()
-        let app = ComponentApplication(legacy: fixture, schedule: { _ in })
+        let app = ComponentApplication(rawApplication: fixture, schedule: { _ in })
         _ = app.resolve()
         fixture.probe.bindings["a"]?.wrappedValue = "only a"
         let updated = app.resolve()
@@ -161,7 +161,7 @@ struct ComponentTests {
 
     @Test func `root isolation scoped I ds and host input barriers`() throws {
         let fixture = Fixture()
-        let app = ComponentApplication(legacy: fixture, schedule: { _ in })
+        let app = ComponentApplication(rawApplication: fixture, schedule: { _ in })
         let other = ComponentApplication(root: Editor(name: "other", probe: fixture.probe), schedule: { _ in })
         let host = TerminalHost()
         _ = host.renderIfNeeded(app, size: .init(columns: 30, rows: 8))
@@ -242,7 +242,7 @@ struct ComponentTests {
 
     @Test func `custom setter normalizes once and falls back only for unclaimed actions`() throws {
         let legacy = CustomBindingApplication()
-        let app = ComponentApplication(legacy: legacy, schedule: { _ in })
+        let app = ComponentApplication(rawApplication: legacy, schedule: { _ in })
         let root = app.resolve()
         let engine = UIEngine()
         try app.handle(#require(engine.handle(.character("x"), in: root)))
@@ -283,7 +283,7 @@ extension ComponentTests {
             await MainActor.run {
                 let fixture = Fixture()
                 fixture.keys = ["a", "a"]
-                _ = ComponentApplication(legacy: fixture, schedule: { _ in }).resolve()
+                _ = ComponentApplication(rawApplication: fixture, schedule: { _ in }).resolve()
             }
         }
     }
@@ -291,8 +291,8 @@ extension ComponentTests {
     @Test func `incremental frames match full resolution across edits reorder and resize`() {
         let incrementalFixture = Fixture()
         let referenceFixture = Fixture()
-        let incremental = ComponentApplication(legacy: incrementalFixture, schedule: { _ in })
-        let reference = ComponentApplication(legacy: referenceFixture, schedule: { _ in })
+        let incremental = ComponentApplication(rawApplication: incrementalFixture, schedule: { _ in })
+        let reference = ComponentApplication(rawApplication: referenceFixture, schedule: { _ in })
         let engine = UIEngine()
         let referenceEngine = UIEngine()
         _ = incremental.resolve(); _ = reference.resolve()
@@ -327,7 +327,7 @@ private struct AlternateEditor: TerminalView {
 extension ComponentTests {
     @Test func `replacing component type starts new state even with the same ID`() {
         let fixture = Fixture()
-        let app = ComponentApplication(legacy: fixture, schedule: { _ in })
+        let app = ComponentApplication(rawApplication: fixture, schedule: { _ in })
         _ = app.resolve()
         fixture.probe.bindings["a"]?.wrappedValue = "original"
         fixture.alternate = true
@@ -341,7 +341,7 @@ extension ComponentTests {
     @Test func `report representative incremental work`() {
         let fixture = Fixture()
         fixture.keys = (0 ..< 200).map(String.init)
-        let app = ComponentApplication(legacy: fixture, schedule: { _ in })
+        let app = ComponentApplication(rawApplication: fixture, schedule: { _ in })
         let engine = UIEngine()
         _ = engine.render(app.resolve(), width: 80, height: 24)
         let initialBodies = app.metrics.bodyEvaluations
@@ -390,7 +390,7 @@ extension ComponentTests {
             func handle(_: UIAction) {}
         }
         let legacy = Legacy { engineElement(Editor(name: "raw", probe: probe)).id(revealID) }
-        let app = ComponentApplication(legacy: legacy, schedule: { _ in })
+        let app = ComponentApplication(rawApplication: legacy, schedule: { _ in })
         _ = app.resolve()
         probe.bindings["raw"]?.wrappedValue = "retained"
         revealID = "after"

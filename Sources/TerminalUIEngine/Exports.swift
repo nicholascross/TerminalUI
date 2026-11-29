@@ -92,7 +92,7 @@ public typealias TerminalHost = TerminalUIRuntime.TerminalHost
 public typealias TerminalPresentationSource = TerminalUICore.TerminalPresentationSource
 public typealias PresentationServices = TerminalUICore.PresentationServices
 public typealias ScopedFocusTarget = TerminalUICore.ScopedFocusTarget
-public typealias LegacyApplicationPresentation = TerminalUIRuntime.LegacyApplicationPresentation
+public typealias RawApplicationPresentation = TerminalUIRuntime.RawApplicationPresentation
 
 public typealias RenderingMetrics = TerminalUICore.RenderingMetrics
 

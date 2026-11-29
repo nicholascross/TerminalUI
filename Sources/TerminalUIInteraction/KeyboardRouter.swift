@@ -20,19 +20,16 @@ package struct KeyboardRouter {
     }
 
     package func handle(_ key: KeyEvent, in root: Element, theme: Theme) -> InteractionOutcome {
-        let previousFocus = focus.focusedID
         focus.synchronize(root)
         var repaintTarget: WidgetStateKey?
         var logicalOnly = false
         let effects = SurfaceInputEffects()
         let result = handleKey(key, in: root, theme: theme, repaintTarget: &repaintTarget, effects: effects, logicalOnly: &logicalOnly)
-        if logicalOnly, let action = result.action { return .shortcut(action) }
-        if logicalOnly, previousFocus != focus.focusedID { return .focusChanged }
-        if logicalOnly { return .shortcut(nil) }
+        if logicalOnly { return result.action.map(InteractionOutcome.shortcut) ?? .focusChanged }
         if effects.needsLayout, let repaintTarget {
             return .invalidateLayout(repaintTarget, result: result)
         }
-        if result == .repaint, previousFocus == focus.focusedID, let repaintTarget {
+        if result == .repaint, let repaintTarget {
             return .repaint(repaintTarget)
         }
         return .rebuild(result.action)

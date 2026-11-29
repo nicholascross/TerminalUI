@@ -3,6 +3,13 @@
 public protocol TerminalApplication: AnyObject {
     func view() -> Element
     func handle(_ action: UIAction)
+    /// Receives the focused control ID, or nil when focus leaves all controls.
+    /// Call the host's invalidate() if the view depends on this value.
+    func focusDidChange(_ id: String?)
+}
+
+extension TerminalApplication {
+    public func focusDidChange(_: String?) {}
 }
 
 /// Services supplied by a terminal host, or a terminal-independent harness.
@@ -34,19 +41,17 @@ public struct PresentationServices {
 public protocol TerminalPresentationSource: AnyObject {
     var hasPendingUpdates: Bool { get }
     var revision: UInt64 { get }
-    /// Whether focus notifications are sufficient to invalidate declarations that read focus.
-    var tracksFocusDependencies: Bool { get }
     func connect(_ services: PresentationServices)
     func resolve(invalidateRoot: Bool) -> Element
     func handle(_ action: UIAction)
     /// Called after host focus changes, outside component evaluation.
+    /// Mark the presentation pending if its declarations depend on the change.
     func focusDidChange(_ target: ScopedFocusTarget?)
     /// Supplies host or preview dimensions before resolving the next frame.
     func sizeDidChange(_ size: TerminalSize)
 }
 
 extension TerminalPresentationSource {
-    public var tracksFocusDependencies: Bool { false }
     public func focusDidChange(_: ScopedFocusTarget?) {}
     public func sizeDidChange(_: TerminalSize) {}
 }

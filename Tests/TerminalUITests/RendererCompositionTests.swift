@@ -21,9 +21,9 @@ struct RendererCompositionTests {
         renderer.updateTree(root)
         _ = renderer.renderGrid(width: 12, height: 1, environment: environment)
         let previous = try #require(renderer.geometry)
-        #expect(pointer.handle(.init(.press, column: 2, row: 0), scene: previous, theme: Theme()).event == .rebuild(action: nil))
+        #expect(pointer.handle(.init(.press, column: 2, row: 0), scene: previous, theme: Theme()).event == .repaint)
 
-        // A press normally rebuilds the view before the matching release arrives.
+        // A declaration update can arrive between a press and its matching release.
         renderer.invalidate()
         renderer.updateTree(root)
         _ = renderer.renderGrid(width: 12, height: 1, environment: environment)

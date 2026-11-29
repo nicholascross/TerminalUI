@@ -8,7 +8,7 @@ import TerminalUIRuntime
 package final class ComponentApplication: TerminalPresentationSource {
     package typealias Scheduler = ComponentRuntime.Scheduler
     private let runtime: ComponentRuntime
-    private let legacy: (any TerminalApplication)?
+    private let rawApplication: (any TerminalApplication)?
     private let fallback: (UIAction) -> Void
     private let diagnostic: @MainActor (String) -> Void
     private var services = PresentationServices()
@@ -23,8 +23,6 @@ package final class ComponentApplication: TerminalPresentationSource {
         runtime.revision
     }
 
-    package var tracksFocusDependencies: Bool { legacy == nil }
-
     package var metrics: ComponentMetrics {
         runtime.metrics
     }
@@ -35,23 +33,23 @@ package final class ComponentApplication: TerminalPresentationSource {
         schedule: @escaping Scheduler = ComponentApplication.scheduleUpdate,
         diagnostic: @escaping @MainActor (String) -> Void = ComponentApplication.reportDiagnostic,
     ) {
-        legacy = nil
+        rawApplication = nil
         fallback = onAction
         self.diagnostic = diagnostic
         runtime = ComponentRuntime(makeRoot: { rootElement(lowerView(root)) }, schedule: schedule, diagnostic: diagnostic)
         runtime.connect(application: self, requestUpdate: services.requestUpdate)
     }
 
-    /// Rebuilds the legacy view only for explicit invalidation or an unclaimed action.
+    /// Rebuilds the raw view for explicit invalidation or an unclaimed action.
     package init(
-        legacy: any TerminalApplication,
+        rawApplication: any TerminalApplication,
         schedule: @escaping Scheduler = ComponentApplication.scheduleUpdate,
         diagnostic: @escaping @MainActor (String) -> Void = ComponentApplication.reportDiagnostic,
     ) {
-        self.legacy = legacy
+        self.rawApplication = rawApplication
         fallback = { _ in }
         self.diagnostic = diagnostic
-        runtime = ComponentRuntime(makeRoot: { legacy.view() }, schedule: schedule, diagnostic: diagnostic)
+        runtime = ComponentRuntime(makeRoot: { rawApplication.view() }, schedule: schedule, diagnostic: diagnostic)
         runtime.connect(application: self, requestUpdate: services.requestUpdate)
     }
 
@@ -67,6 +65,7 @@ package final class ComponentApplication: TerminalPresentationSource {
 
     package func focusDidChange(_ target: ScopedFocusTarget?) {
         runtime.focusDidChange(target)
+        rawApplication?.focusDidChange(target?.engineID)
     }
 
     package var terminalSize: TerminalSize { runtime.terminalSize }
@@ -97,7 +96,7 @@ package final class ComponentApplication: TerminalPresentationSource {
         }
         if runtime.handle(action) { return }
         let original = runtime.unscoped(action)
-        if let legacy { legacy.handle(original) } else { fallback(original) }
+        if let rawApplication { rawApplication.handle(original) } else { fallback(original) }
         invalidate()
     }
 

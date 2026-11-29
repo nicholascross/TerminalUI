@@ -78,7 +78,7 @@ struct EngineDemo {
         let host = TerminalHost(configuration: .init(mouseEnabled: !arguments.contains("--no-mouse")), theme: .nord())
         let app = EngineApplication(host: host)
         if arguments.contains("--preview") {
-            for line in host.preview(LegacyApplicationPresentation(app)) { print(line) }
+            for line in host.preview(RawApplicationPresentation(app)) { print(line) }
         } else {
             try await host.run(app)
         }

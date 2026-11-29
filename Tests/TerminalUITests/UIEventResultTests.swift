@@ -3,13 +3,13 @@ import Testing
 
 struct UIEventResultTests {
     @Test(arguments: [KeyEvent.up, .down, .pageUp, .pageDown, .home, .end])
-    func `only built-in scroll navigation with stable focus requests a repaint`(_ key: KeyEvent) {
+    func `built-in scroll navigation requests a repaint even when it establishes focus`(_ key: KeyEvent) {
         let engine = UIEngine()
         let root = Element.scrollView(id: "scroll", content: .paragraph("one\ntwo\nthree\nfour"))
-        // The first input also establishes focus, which requires a view rebuild.
+        // The first input also establishes focus.
         let first = engine.handleEvent(key, in: root)
         #expect(first.action == nil)
-        #expect(first == .rebuild(action: nil))
+        #expect(first == .repaint)
         _ = engine.renderGrid(root, width: 12, height: 2)
         let second = engine.handleEvent(key, in: root)
         #expect(second.action == nil)
@@ -17,7 +17,7 @@ struct UIEventResultTests {
         #expect(engine.handle(key, in: root) == nil)
     }
 
-    @Test func `focus actions key bindings and editor motion require rebuilding`() {
+    @Test func `focus repaints while actions and editor motion request rebuilding`() {
         let engine = UIEngine()
         let root = Element.column([
             .scrollView(id: "scroll", content: .text("one"))
@@ -34,7 +34,7 @@ struct UIEventResultTests {
         #expect(unhandled == .rebuild(action: .unhandledKey(.escape)))
         let focus = engine.handleEvent(.tab, in: root)
         #expect(focus.action == nil)
-        #expect(focus == .rebuild(action: nil))
+        #expect(focus == .repaint)
         #expect(engine.focusedID == "field")
         let motion = engine.handleEvent(.left, in: root)
         #expect(motion.action == nil)
