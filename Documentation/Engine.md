@@ -155,4 +155,4 @@ Use `UIEngine.render(_:width:height:)` for cell output and `InputDecoder.feedEve
 
 Built-in scrolling can repaint a viewport without rebuilding the application view. `UIEngine.handleEvent(_:in:)` distinguishes `.repaint` from `.rebuild(action:)` for callers managing rendering themselves.
 
-See [architecture and development](Architecture.md) for package structure and validation commands.
+See the [architecture guide](Architecture.md) for the shared engine and terminal host.

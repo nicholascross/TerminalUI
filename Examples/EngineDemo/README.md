@@ -14,4 +14,4 @@ The two Formats lists share the same checked IDs. Use Up/Down in the vertical li
 
 [EngineDemo.swift](EngineDemo.swift) shows how to compose lists, a scrolling detail pane, a text field and a Quit button. Its action handler applies text and selection changes to application values, while the host retains focus, caret position and scrolling through stable control IDs.
 
-See [engine and custom controls](../../Documentation/Engine.md) for the API and [architecture and development](../../Documentation/Architecture.md#repository-checks) for validation commands.
+See [engine and custom controls](../../Documentation/Engine.md) for the API and [repository checks](../../Documentation/README.md#repository-checks) for validation commands.

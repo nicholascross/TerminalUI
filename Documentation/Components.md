@@ -289,4 +289,8 @@ func highlightedSource(_ source: String) throws -> some TerminalView {
 
 Highlighting supplies token colours, including for Markdown source; it does not render formatted Markdown.
 
-See the [layout demo](../Examples/LayoutDemo/README.md) for shared bindings and navigation, or [application testing](Architecture.md#application-testing) to exercise your views without a terminal.
+See the [layout demo](../Examples/LayoutDemo/README.md) for shared bindings and navigation.
+
+## Application testing
+
+Use `ApplicationHarness(root:)` to drive the mounted application without opening a terminal. Call `preview(width:height:)` for a frame, send a `KeyEvent` or `TerminalEvent` with `send(_:)`, and inspect the next frame or `focusedTarget`. The harness also exposes the application context for focus and reveal requests. [ApplicationHarness source](../Sources/TerminalUI/ApplicationHarness.swift)

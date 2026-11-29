@@ -1,154 +1,111 @@
-# Architecture and development
+# Architecture
 
-TerminalUI turns application declarations into a grid of styled terminal cells. A typed application mounts views and resolves them to `Element` values. A raw application supplies those values directly. Both hosted paths use the same engine for layout, input, and composition and the same terminal session for I/O. See [views, state and focus](Components.md), [layout and sizing](Layout.md), and [the raw engine API](Engine.md) for authoring examples.
+TerminalUI offers two ways to describe a terminal interface. With the declarative API, you compose `TerminalView` values and the component runtime manages their local state and lifetimes. With the raw engine API, you build elements directly and decide how application actions change your model. Both paths use the same layout, drawing, and interaction rules.
 
-## From application startup to the first frame
+## Two APIs, one engine
 
-With `@TerminalApplication` and `@main`, the generated entry point constructs a definition and calls `makeApplication()`. The argument-aware entry point parses options through `TerminalUIArgumentParser` before constructing the definition. `makeApplication()` obtains the root view value. `TerminalApp` creates a `TerminalHost` and a mounted `ComponentApplication`, then connects them through `TerminalPresentationSource` and `PresentationServices`. The connection itself defers body evaluation and terminal acquisition. [Application entry point](../Sources/TerminalUIComponentMacroSupport/TerminalApplicationMacro.swift), [argument launcher](../Sources/TerminalUIArgumentParser/TerminalArgumentLauncher.swift), [typed runner](../Sources/TerminalUI/TerminalApp.swift)
+A resolved `Element` tree is the boundary between application code and the engine. It describes containers, controls, styles, and the information needed to lay them out and interact with them. The component runtime evaluates typed view bodies to produce that tree. A raw application supplies the tree itself through `view()`.
 
-On startup the host opens the session, reads its dimensions, and delivers `UIAction.resized`. The typed adapter records the size and resolves enough of the presentation to register handlers for that first action. Before painting, the host resolves the source, installs the resulting tree in `UIEngine` when its revision changes, prepares navigation for the current dimensions, and reports eligible focus changes. It can resolve again when those callbacks leave work pending. The engine then composes a `CellGrid`. Preview follows the same resolution and composition path with supplied dimensions and returns plain lines. Preview supplies size through `sizeDidChange` and does not emit a resize action. [Typed presentation](../Sources/TerminalUI/ComponentApplication.swift), [host resolution and startup](../Sources/TerminalUIRuntime/TerminalHost.swift), [engine](../Sources/TerminalUIRendering/UIEngine.swift)
+`UIEngine` combines the tree with the available size, theme, and its own interaction state. It measures and places elements, composes a grid of styled cells, and interprets keyboard and pointer events. `TerminalHost` runs this engine against a controlling terminal. It gets resolved elements from a presentation source, delivers application actions back to that source, and manages terminal input and output.
 
-`TerminalHost.run` also accepts a raw `TerminalApplication`. Its `RawApplicationPresentation` caches the result of `view()` until invalidated or until it delivers an action to the application. Callers can drive `UIEngine.renderGrid` and event methods directly with resolved elements when they want to own the loop and action handling. `TerminalUIBridge` supplies `EngineContent` for embedding raw elements in typed composition, `ViewPresentation` for hosting a typed root through the source contract, and `engineElement` for producing a deferred component declaration. Deferred declarations need component resolution before engine rendering. [Presentation contracts](../Sources/TerminalUICore/PresentationSource.swift), [raw adapter](../Sources/TerminalUIRuntime/TerminalApplication.swift), [bridge](../Sources/TerminalUIBridge/Bridge.swift)
+Arrows show how declarations become terminal output. The bridge connects the two APIs where an application uses both. Input travels back from the terminal through the host and engine, and application actions return to the presentation source.
 
-### Package boundaries
+```mermaid
+flowchart TD
+    Typed["Declarative API<br/>TerminalUI"] --> Components["Component runtime"]
+    Raw["Raw API<br/>TerminalUIEngine"] --> Elements["Resolved Element tree"]
+    Components --> Elements
+    Elements --> Engine["Shared layout, rendering, and interaction"]
+    Engine -->|Cell grid| Host["Terminal host"]
+    Host -->|Terminal output| TTY["Controlling terminal"]
+    Bridge["TerminalUIBridge"] --- Typed
+    Bridge --- Raw
+```
 
-| Product | Responsibility |
+The diagram describes runtime relationships. In the package graph, `TerminalUI` and `TerminalUIEngine` share implementation targets and neither product depends on the other. The raw product's target dependencies exclude the component runtime and macros. `TerminalUIBridge` depends on both APIs and provides explicit adapters. For example, `EngineContent` embeds a raw element in a typed view, and `ViewPresentation` lets a raw host run a typed root. Typed content embedded in a raw tree still needs component resolution before rendering.
+
+[Package graph](../Package.swift) · [Presentation contract](../Sources/TerminalUICore/PresentationSource.swift) · [Bridge adapters](../Sources/TerminalUIBridge/Bridge.swift) · [Declarative API](Components.md) · [Raw engine and bridge](Engine.md)
+
+## State and identity
+
+Application code owns values such as document text and the selected record. In typed views, those values can live in `@State` or come from elsewhere through a `Binding`. A raw application reads its model in `view()` and handles actions in `handle(_:)`. The engine separately owns transient interaction state such as the focused control, caret position, and scroll offsets. An editor can move the caret locally and send a proposed text change back to application code. A binding setter can accept, normalize, or reject the proposal.
+
+### What survives an update
+
+| Identity | What it determines |
 | --- | --- |
-| `TerminalUI` | Typed views, state, application services and macros. |
-| `TerminalUIEngine` | Raw elements, engine and host entry points, input decoding and custom authoring interfaces. |
-| `TerminalUIBridge` | Explicit composition across the typed and raw APIs. |
-| `TerminalUIArgumentParser` | Typed command-line arguments and terminal flags. |
-| `TerminalUIChroma` | Syntax highlighting as shared text spans. |
+| **Component identity** | Which instance the component runtime keeps alive. It combines the concrete view type with the view's position or explicit key within its owning component. |
+| **Control identity** | How a control is addressed for interaction, including focus and action dispatch. Typed components can scope these addresses to a mounted instance. The engine's widget state key combines the control address with the surface type and optional variant, or with an operation such as scrolling or resizing. |
+| **Layout node identity** | Which retained layout record can be reused when the element tree changes. Within the same parent, the engine matches component boundaries by their mounted identity and raw children by their slots. |
 
-The typed and engine products share implementation targets and have no dependency on each other. The engine target graph excludes the component runtime and macros. `TerminalUIRuntime` depends on Core, Input, Rendering, and native terminal support. `TerminalUIRendering` joins Layout and Interaction, which individually depend on Core. The component runtime also depends on Core, where it shares the element and boundary representations with the engine. At runtime, Rendering and Layout share retained nodes, and the engine supplies widget state and surface resources to measurement. Pointer routing uses a scene interface implemented by Rendering. Keyboard and focus routing still consume an element tree projected from layout participation. [Package graph](../Package.swift), [engine wiring](../Sources/TerminalUIRendering/UIEngine.swift), [pointer scene](../Sources/TerminalUIInteraction/PointerScene.swift)
+A **mount** is the runtime record for one live component instance. It supplies persistent storage for that instance's `@State` and keeps track of its dependencies and event handlers. Structural positions and conditional branches give components different identities. `ForEach` uses item keys, so reordering can preserve each item's mount, while an ordinary builder loop uses positions. Changing a typed view's `.id` starts a new lifetime for that subtree. A named `.scope` gives code a way to look up a subtree and can be renamed while retaining the mount.
 
-## Mounted composition and state
+A view can stay mounted while hidden. Removing it from the tree ends its lifetime. Its tasks receive cancellation, and an old binding to its state cannot write into a replacement instance. Widget state has a separate lifetime. A raw control that reuses the same state key can inherit transient state even when its meaning changes. The raw API provides `resetState(for:)` for that case.
 
-### Identity and lifetime
+### What makes a body run again
 
-Typed lowering emits elements for primitives and descriptors for deferred bodies. The component runtime matches each descriptor by its concrete type and its composition address within the owning mount. Builder slots, conditional branches and positional loops contribute structural addresses. `ForEach` contributes a data key, allowing matching items to keep their mounts across reordering. Duplicate keys in one collection fail a precondition. The typed `.id` wrapper adds a key and changes the mount identity when the key changes. `.scope` names a lookup boundary and can be renamed while retaining its mount. [View lowering](../Sources/TerminalUI/TerminalView.swift), [builders](../Sources/TerminalUI/ViewBuilder.swift), [identity modifiers](../Sources/TerminalUI/Modifiers.swift), [mount reconciliation](../Sources/TerminalUIComponentRuntime/ComponentRuntime.swift)
+The component runtime tracks which state a component reads while evaluating its body. A change makes the readers eligible for reevaluation. For example, if a child reads a parent's state through a binding, that child can update while the parent keeps its existing body output. Each evaluation records the reads it actually made, so dependencies can change with a conditional. Terminal size, typed focus values, and shortcut hints can also be tracked reads.
 
-A mount owns state slots, tasks, subscriptions, behavior registrations, and the last resolved content. A compatible mount can survive being hidden. Removing it from the composition detaches its slots, cancels its tasks and removes its descendant mounts and registrations. A retained binding to a detached slot cannot write into a replacement generation. The runtime publishes a resolved `ComponentBoundary` carrying the generation identity, a publication revision and a content revision. The latter allows the layout tree to retain a body when its surrounding metadata changes. [Mount lifecycle](../Sources/TerminalUIComponentRuntime/ComponentRuntime.swift), [state slots](../Sources/TerminalUIComponentRuntime/StateSlot.swift), [boundary representation](../Sources/TerminalUICore/ComponentBoundary.swift)
+A parent update can supply new inputs to its children. A child that opts into `EquatableTerminalView` can reuse its body when those inputs are equivalent. That comparison is the author's responsibility, including the sources of bindings and the behavior of callbacks. Reuse still allows outer styling and focus observers to change, and a descendant with its own pending update still gets resolved. A pending update to the child itself, an explicit root rebuild, or a modifier that must be reapplied to the body rules out this reuse.
 
-A control ID addresses engine behavior and can be scoped to a mount generation. Engine widget state uses a separate key that adds the surface type and optional variant, or an operation such as scrolling or resizing. Within a parent layout node, component children match by boundary identity and raw children generally match by slot. Pointer matching can additionally use a token for a compatible node occurrence and a local item ID supplied by the surface. Reusing a raw control ID for a different semantic value can retain widget state. `resetState(for:)` clears the engine's state for that address. [Scoped behavior](../Sources/TerminalUIComponentRuntime/ScopedBehavior.swift), [widget keys](../Sources/TerminalUICore/WidgetStateKey.swift), [retained nodes](../Sources/TerminalUILayoutEngine/LayoutNode.swift), [engine state](../Sources/TerminalUIInteraction/WidgetStateStore.swift)
+Transactions group update requests. State writes take effect immediately, while the runtime can defer resolving an already mounted tree until the outermost transaction ends. A first mount can still occur inside a transaction. A preview of an already mounted tree can show the last resolved output until the transaction ends.
 
-### Writes and resolution
+[Mounted state and reconciliation](../Sources/TerminalUIComponentRuntime/ComponentRuntime.swift) · [Tracked reads and writes](../Sources/TerminalUIComponentRuntime/StateSlot.swift) · [Component input equivalence](../Sources/TerminalUI/TerminalView.swift) · [Widget state](../Sources/TerminalUIInteraction/WidgetStateStore.swift)
 
-`@TerminalComponent` generates installation for persistent properties. The runtime installs `@State` by declaration name before evaluating the body. Reading a mounted slot subscribes the evaluating mount, including when a child reads an ancestor's state through a binding. Reevaluation replaces the mount's dependencies. Writes update the value immediately and mark subscribers dirty, with equal writes suppressed where the value can be compared. Terminal size, typed focus selection and shortcut hints use the same dependency mechanism. Mutation guards reject writes to mounted state during guarded evaluation phases. Authors are responsible for side effects through other storage. [Component macro](../Sources/TerminalUIComponentMacroSupport/TerminalComponentMacro.swift), [state wrapper](../Sources/TerminalUI/State.swift), [dependency tracking](../Sources/TerminalUIComponentRuntime/StateSlot.swift), [tracked services](../Sources/TerminalUIComponentRuntime/ComponentRuntime.swift)
+## Layout and frame reuse
 
-The update driver coalesces wake requests. Resolution follows dirty ancestry and refreshes affected children in declaration order, replacing changed boundary output through their ancestors. A clean ancestor can retain its body while a descendant changes. When a parent supplies new child inputs, ordinary bodies are evaluated with those inputs. `EquatableTerminalView` can retain a clean body if its author reports equivalent inputs and neither envelope has deferred modifiers. The runtime still incorporates the new envelope and visits independently dirty descendants. Equivalence must account for sources of bindings and the behavior of captured callbacks. Explicit root invalidation bypasses this body reuse. [Input equivalence](../Sources/TerminalUI/TerminalView.swift), [resolution and publication](../Sources/TerminalUIComponentRuntime/ComponentRuntime.swift)
+Layout decides how much space elements need and where they fit. **Measurement** answers a size request, which can be width-based or include a proposal for both axes. **Placement** assigns rectangles to children inside the space a container receives. **Composition** uses those rectangles, styles, and clipping to draw a complete cell grid. For a scroll view, layout determines an extent for the content while composition displays the portion within the viewport.
 
-Transactions defer pending resolution of an already mounted tree and coalesce wake requests until the outermost scope exits. Reads see writes synchronously, and the first mount can still occur inside a transaction. A preview during a transaction can compose the previously resolved output. The host stops its resolution loop if pending work remains and the source revision stops advancing. [Update driver](../Sources/TerminalUIComponentRuntime/UpdateDriver.swift), [component resolution](../Sources/TerminalUIComponentRuntime/ComponentRuntime.swift), [host resolution](../Sources/TerminalUIRuntime/TerminalHost.swift)
+Each stage can reuse its own results. A layout node can keep a measurement for the same proposal and a child arrangement for the same allocation size when their inputs are still valid. Moving a pane can preserve its internal arrangement while changing where it draws and receives clicks. A theme change invalidates measurements, and a child whose size changes can force a parent layout to reconsider the space it assigns to siblings.
 
-## Measurement, placement and composition
+The renderer keeps a canvas and can redraw part of it when the rest is still valid. It may redraw a larger region when an element moves, siblings overlap, or a container draws across several children. Clipping can skip offscreen drawing, while measuring or placing large content can still depend on the amount of content involved.
 
-`FrameRenderer` owns the live layout tree, canvas and input geometry. `LayoutMeasurer` computes intrinsic size by width for raw paths and by a two-axis `LayoutProposal` for negotiated layouts. Container strategies receive `LayoutSubview` proxies to their children, then return assignments in local content coordinates. The engine checks assignment indices, keeps the first assignment for a repeated index, and bounds rectangles to the available allocation. Fill forwards local bounds to the first child. An overlay can measure its base for intrinsic size and fit its top layer separately. Viewports resolve their content extent separately from their visible allocation. [Raw measurement](../Sources/TerminalUILayoutEngine/LayoutMeasurer.swift), [negotiated measurement](../Sources/TerminalUILayoutEngine/NegotiatedMeasurement.swift), [child assignments](../Sources/TerminalUILayoutEngine/ChildLayout.swift), [viewport placement](../Sources/TerminalUIRendering/FramePlacement.swift)
+These responsibilities share data. Layout can read widget state when measuring a surface. Rendering uses the retained layout nodes to keep drawing and the geometry used for hit testing aligned.
 
-Each `LayoutNode` retains measurement results by width or proposal, inferred preferences, and child assignments at the last content size. During reconciliation the engine compares measurement inputs, placement policy and local composition separately. Declaration changes can invalidate an ancestor that measures its children. Fixed outer dimensions can stop intrinsic-size propagation while work inside the branch continues. A child that moves with the same allocation size can keep its local plan and publish geometry at the new origin. Identical child occurrences and rectangles can retain the spatial index. Theme changes invalidate measurements. [Retained node reconciliation](../Sources/TerminalUILayoutEngine/LayoutNode.swift), [child placement reuse](../Sources/TerminalUILayoutEngine/ChildLayout.swift), [theme invalidation](../Sources/TerminalUIRendering/UIEngine.swift)
+[Sizing and placement](Layout.md) · [Retained layout nodes](../Sources/TerminalUILayoutEngine/LayoutNode.swift) · [Engine wiring](../Sources/TerminalUIRendering/UIEngine.swift) · [Frame composition](../Sources/TerminalUIRendering/FrameRenderer.swift)
 
-Placement establishes which branches participate in navigation. A hidden, unassigned, or zero-content-sized branch is excluded from installed navigation, including shortcuts and modal scope. A positive-sized branch clipped by a viewport can still participate in focus and reveal. Before routing input at known dimensions, the host prepares allocation-dependent navigation. The renderer resolves the assignments that matter to participation without requiring those branches to draw. [Participation and projection](../Sources/TerminalUILayoutEngine/LayoutNode.swift), [frame participation](../Sources/TerminalUIRendering/FrameRenderer.swift), [navigation ordering](../Sources/TerminalUIInteraction/ElementTree.swift)
+## Input, focus, and visibility
 
-During composition, the painter translates local placements into the current coordinate space, applies clipping, draws surfaces and decorations, and publishes hit geometry. It uses child placement indexes where applicable. Small allocations can scan directly, ordered allocations can search an edge and scan candidates, and large unordered allocations can query packed bounds. Reveal and active pointer paths can require visits outside the clip, and overlays have their own paint path. Large allocations and leaf internals can still require work proportional to their content. [Frame painter](../Sources/TerminalUIRendering/FramePainter.swift), [placement index](../Sources/TerminalUILayoutEngine/PlacementIndex.swift), [list placement](../Sources/TerminalUICore/Widgets/ListSurface.swift)
+Keyboard and pointer routing rely on different information about the same layout. Keyboard navigation uses the controls eligible for focus in the active scope. Pointer routing uses the placed bounds, clipping, and drawing order to find a target at a terminal coordinate.
 
-The renderer can reuse an unchanged canvas or repaint affected paths into a retained canvas of the current size. It widens damage for shared composition such as overlapping siblings, decoration, or a viewport. If changed sizing or declarations alter an ancestor's assignments, it recomposes from the affected ancestor so old cells and stale geometry are replaced. Invalid or root-wide damage can require full composition. Canvas reuse and terminal byte diffing are separate operations. [Damage paths](../Sources/TerminalUILayoutEngine/LayoutNode.swift), [frame composition](../Sources/TerminalUIRendering/FrameRenderer.swift)
+**Layout participation** means that a branch has space in the current layout. With known dimensions, navigation excludes hidden branches and branches that were left unplaced or assigned zero content size. The same exclusions apply to shortcuts and modal scope.
 
-## Input, focus and scrolling
+A control can have space in a scroll view's content while lying outside the visible window. It can still be eligible for focus, and the engine can scroll it into view. This scrolling is called **reveal**. A wheel event instead goes to the surface or viewport under the pointer and can fall back to an enclosing viewport at a scroll boundary. Manual scrolling can leave the focused control offscreen. Keyboard input, a focus change, or an explicit reveal request can resume automatic scrolling to the target.
 
-`TerminalSession` reads bytes. `InputDecoder` keeps partial sequences and paste state across reads and emits keyboard and mouse events. The host uses an idle deadline to flush incomplete escape input. For each key, the host resolves and installs pending declarations before dispatch. `KeyboardRouter` checks scope shortcuts, applies traversal or modal dismissal, then routes through the focused control's bindings and response, with delegation where declared. Local effects can repaint or invalidate layout. An application action goes back to the presentation source. The mounted adapter dispatches scoped behaviors or fallback handlers, and bound controls use those behaviors to propose values to application bindings. The raw adapter calls `handle(_:)` and invalidates its cached view. [Input decoder](../Sources/TerminalUIInput/InputDecoder.swift), [host event dispatch](../Sources/TerminalUIRuntime/TerminalHost.swift), [keyboard routing](../Sources/TerminalUIInteraction/KeyboardRouter.swift), [bound controls](../Sources/TerminalUI/BoundControls.swift)
+The engine owns the focused control and uses the current modal scope and control order to choose a fallback when a control disappears. The host reports focus changes to the active presentation once its current tree is installed and dimensions are known. Typed views can observe focus through their tracked reads. Raw applications can request invalidation if focus affects their declarations.
 
-For example, an edit in a bound `TextField` updates engine-owned caret state and proposes a new string in a scoped `textChanged` action. The registered setter writes to the binding. A mounted state write dirties its readers, and an untracked binding requests a refresh of the owning mount so the next declaration reflects the setter's result. This lets a binding normalize or reject the proposed string. The next input or paint resolves the pending declarations before using them. [Editor response](../Sources/TerminalUICore/Widgets/EditorSurface.swift), [widget state](../Sources/TerminalUIInteraction/WidgetStateStore.swift), [bound setters](../Sources/TerminalUI/BoundControls.swift), [action delivery](../Sources/TerminalUIComponentRuntime/ComponentRuntime.swift)
+### From an event to application code
 
-For a mouse report, the host also prepares current input geometry. A compatible leaf can resolve new hit data at its existing bounds. Other cases can require in-memory composition before the report is routed, so a wheel followed by a press in the same batch can reach the newly exposed item before terminal output. Direct `UIEngine.handleMouseEvent` callers supply current geometry by rendering when needed. [Engine preparation](../Sources/TerminalUIRendering/UIEngine.swift), [input geometry refresh](../Sources/TerminalUIRendering/FrameRenderer.swift)
+The host decodes terminal bytes into keyboard and mouse events. The engine handles navigation, shortcuts, and control responses. Some responses, such as moving a caret or scrolling, can stay within the engine. When an event produces an application action, the host sends it to the presentation source. The typed runtime looks up the relevant binding, callback, or action handler. The raw adapter passes the action to the application's `handle(_:)` and invalidates its cached view. If an edit changes text a view reads, the next resolution can produce new elements for the engine to lay out and draw.
 
-`FramePointerScene` resolves hits against the current publication, using the effective clip, modal scope and composition order. `PointerRouter` owns the pressed target and capture lifetime. An ordinary matched release checks the live occurrence, current scope and the surface's local hit ID. A capture can continue beyond its initial bounds and must validate against the current owner and scope. Text selection uses logical source ranges and the visible cell map, and the host delivers copied text to the terminal. Panel dragging uses a feasible allocation from the parent layout and can roll back on cancellation. When capture feedback changes placement, the engine can compose a correction and a final rollback pass before returning the frame. [Pointer queries](../Sources/TerminalUIRendering/FramePointerScene.swift), [routing and capture](../Sources/TerminalUIInteraction/PointerRouter.swift), [placement feedback](../Sources/TerminalUIRendering/UIEngine.swift)
+Before routing each event, the host resolves pending presentation changes and prepares the layout information needed for that event. If a wheel event scrolls a list and a press follows in the same batch, the host refreshes hit geometry as needed so the press reaches the newly visible item. The geometry may therefore be ahead of the last frame written to the terminal. Direct `UIEngine` callers must render again as needed to keep hit geometry current.
 
-`FocusManager` owns the current control address and tracks prior order and modal focus. It validates requests in the active scope, restores focus on modal exit where available, and chooses a successor or fallback when a control disappears. Before dimensions exist, a focus request may be provisional. The host checks that dimensions are known and that the active source's revision is installed before publishing a changed focus target. That updates tracked focus in the mounted runtime. Raw applications that derive declarations from focus can request host invalidation from `focusDidChange`. [Focus policy](../Sources/TerminalUIInteraction/FocusManager.swift), [host publication](../Sources/TerminalUIRuntime/TerminalHost.swift), [component focus tracking](../Sources/TerminalUIComponentRuntime/ComponentRuntime.swift)
+For controls that request a matched release, the router checks that the release reaches the same live target, local item, and modal scope as the press. A capture, such as a panel drag, can continue beyond the starting bounds while its owner and interaction scope remain valid.
 
-The widget store holds pending scroll offsets and last resolved viewport state. A wheel query offers input along the hit path from the innermost eligible surface or viewport outward. A viewport at its boundary can leave the event for an ancestor. The renderer clamps container offsets to the extent, accounts for follow-end behavior, and resolves nested reveal through the target's assignments. Manual scrolling can suppress automatic reveal along the path and leave keyboard focus on a clipped control. Keyboard interaction, focus changes or explicit reveal can resume automatic visibility. Leaf viewports interpret offsets in their own units. [Wheel query](../Sources/TerminalUIRendering/FramePointerScene.swift), [scroll state](../Sources/TerminalUICore/Geometry/ViewportState.swift), [viewport reveal](../Sources/TerminalUIRendering/FramePlacement.swift)
+[Host event dispatch](../Sources/TerminalUIRuntime/TerminalHost.swift) · [Focus policy](../Sources/TerminalUIInteraction/FocusManager.swift) · [Pointer targeting](../Sources/TerminalUIRendering/FramePointerScene.swift) · [Viewport placement](../Sources/TerminalUIRendering/FramePlacement.swift)
 
-## Terminal session and output
+## Hosting and terminal output
 
-The live host owns the controlling TTY session and guards against a second active TerminalUI session in the same process. The session saves terminal attributes, installs signal support, and restores the terminal on exit. The wait observes terminal input, signals and an application-update wakeup. A resize signal can wake the loop. The host reads actual dimensions with `TIOCGWINSZ` after the wait and delivers a changed size before routing input from that iteration. A size change schedules repaint, causes the engine to check its navigation and pointer state for the new allocation, and can invalidate component bodies that read terminal size. Zero-sized live allocations defer frame production. [Host loop](../Sources/TerminalUIRuntime/TerminalHost.swift), [session](../Sources/TerminalUIRuntime/TerminalSession.swift), [signal support](../Sources/CTerminalSupport/Signals.c)
+`TerminalHost` owns the live session. It sets terminal modes, waits for input or an application update, and restores terminal settings when the session ends. TerminalUI admits one active host session per process. The engine can also run in memory, which lets previews and tests exercise layout and interaction without acquiring a terminal.
 
-`FrameEncoder` compares the composed grid to its committed grid and emits cursor-addressed runs. It expands dirty cells to cover both halves of wide glyphs and emits the full grid when dimensions differ or the baseline has been discarded. `TerminalFrameWriter` commits the new baseline after the transport accepts the complete byte sequence. A failed write discards the baseline and propagates out of the live loop. The host awaits each frame write, and state changes during that await remain pending for a subsequent frame. Foreground command handoff suspends terminal mode and cancels pointer presses. On resumption, the host discards the frame baseline, resets decoding, and samples the size again. [Frame encoder](../Sources/TerminalUIRendering/Drawing/FrameEncoder.swift), [frame writer](../Sources/TerminalUIRuntime/TerminalFrameWriter.swift), [output transport](../Sources/TerminalUIRuntime/TerminalOutputWriter.swift), [session handoff](../Sources/TerminalUIRuntime/TerminalHost.swift)
+A typed `TerminalApp` connects its presentation to the host during construction. The component bodies are evaluated when the presentation is first needed. In a live session, the host supplies the initial terminal size and delivers a resize action before the first frame. The host delivers later size changes before routing input at the new size. Those changes can affect layout, focus, and pointer geometry, as well as the bodies of views that read the dimensions. Preview supplies dimensions to the same presentation and returns frame lines without dispatching a resize action.
 
-## Custom components, surfaces and layouts
+The terminal writer keeps a separate baseline for output. The encoder compares the composed grid with the last successfully written frame and encodes changed runs of cells. It encodes the full grid on a size change or when it has no baseline. The writer advances the baseline after the complete byte sequence is written. If the write fails, the writer discards the baseline and the live loop exits with an error. Updates that arrive during a write can remain pending for the next frame. If the host lends the terminal to a foreground command, it discards the old baseline on resuming and redraws from the current application state.
 
-| Interface | What the author supplies |
+[Typed runner](../Sources/TerminalUI/TerminalApp.swift) · [Terminal session](../Sources/TerminalUIRuntime/TerminalSession.swift) · [Frame encoding](../Sources/TerminalUIRendering/Drawing/FrameEncoder.swift) · [Write and commit](../Sources/TerminalUIRuntime/TerminalFrameWriter.swift)
+
+## Extending the system
+
+Use `TerminalView` to build a reusable component from existing views. Its body participates in mounted state and layout through the same path as the rest of a declarative application. Use the raw engine interfaces when your extension needs to define its own drawing, input, or arrangement of children.
+
+| Extension point | What it lets you define |
 | --- | --- |
-| `TerminalView` in `TerminalUI` | A typed body composed from existing views. `@TerminalComponent` installs mounted state and application context. Bindings and event modifiers connect application values and behavior. |
-| `Element.retainedSurface` in `TerminalUIEngine` | A `RetainedSurface` with typed transient state, measurement, placement and event response. Its placement draws in local cells and can supply typed hit data and a viewport result. |
-| `Element.custom` | A `CustomWidget` with measurement, local drawing and optional input. The compatibility adapter implements the surface lifecycle and conservatively requests rebuild for consumed input. |
-| `Element.layout` | An `ElementLayout` that measures real children and returns ordered assignments. `ContainerDecoration` draws around the children. `ResizableElementLayout` can opt into the shared one-axis resize allocator. |
+| `RetainedSurface` via `Element.retainedSurface` | A leaf control with typed transient state. It measures itself, resolves drawing and optional hit-test data for its allocation, and responds to events. The interface is provisional. |
+| `CustomWidget` via `Element.custom` | A leaf using the older local canvas and event response interface. The adapter runs it through the shared surface lifecycle and conservatively requests a rebuild for consumed input. |
+| `ElementLayout` via `Element.layout` | A container strategy that measures and places ordinary child elements. It can use `ContainerDecoration` for drawing around children and `ResizableElementLayout` for the shared one-axis resize policy. |
 
-A retained surface can request scroll, capture or layout invalidation through its input context. The engine opens its concrete types behind a common representation and stores transient surface state between operations under a keyed address. A passive surface can omit the ID. Inactive engine state is retained up to a bounded count after tree updates. The placed input payload is chosen by the author and can outlive composition. `CustomWidget`, for example, uses the widget itself as its hit payload. The surface contract is provisional. Measurement keys describe equivalent intrinsic work, and layout strategies can supply separate measurement and placement keys. Decorations can supply a paint key. The engine uses equality at these cache boundaries, while authors are responsible for the equivalence those keys represent and for requesting layout invalidation when state changes measurement. [Surface contract](../Sources/TerminalUICore/RetainedSurface.swift), [legacy adapter](../Sources/TerminalUICore/LegacyWidgetSurface.swift), [layout contract](../Sources/TerminalUICore/ElementLayout.swift), [decoration contract](../Sources/TerminalUICore/ContainerDecoration.swift)
+Extension authors can provide equality keys for measurement, placement, or decorative drawing where the interface supports them. Equal keys let the engine reuse work across declaration changes. Authors must ensure the keys describe equivalent behavior and request layout invalidation when a state change affects measurement. Surface measurement and placement must leave application values unchanged. Custom layouts use their child measurement handles only during the layout call.
 
-The public API supports combining custom leaves and child layouts with existing scroll views, overlays and dialogs. Some operations still require package access, including authoring an arbitrary container viewport or layer policy and parts of scoped action registration. Collection rows inside surfaces are local items. The extension API supplies real child layout through `ElementLayout`, with no mechanism to mount virtual rows inside a surface. The external consumer script exercises copied editor and composition sources in an ordinary Swift package. Its separate package-access probe compares additional built-in implementations. [Container representation](../Sources/TerminalUICore/ElementContainer.swift), [public composition factories](../Sources/TerminalUICore/Element.swift), [external consumers](../Scripts/test-terminalui-api.py)
+Custom leaves and layouts can be combined with existing scroll views, overlays, and dialogs. Arbitrary container viewport and layer policies and some scoped action registration remain package-internal. A custom surface can define local interactive items such as rows. Independently mounted rows inside a surface are outside the public contract.
 
-## Application testing
-
-Use `ApplicationHarness` to render a view, send input and inspect focus without acquiring a terminal. The following test checks that editing a bound field updates another view.
-
-```swift
-import TerminalUI
-import Testing
-
-@TerminalComponent
-struct GreetingForm: TerminalView {
-    @State private var name = ""
-
-    var body: some TerminalView {
-        Column {
-            TextField(id: "name", text: $name).initialFocus()
-            Text("Hello, \(name)")
-        }
-    }
-}
-
-@Test @MainActor
-func greetingUpdates() {
-    let app = ApplicationHarness(root: GreetingForm())
-    _ = app.preview(width: 40, height: 8)
-    app.send(KeyEvent.paste("Ada"))
-    let screen = app.preview(width: 40, height: 8).joined(separator: "\n")
-    #expect(screen.contains("Hello, Ada"))
-}
-```
-
-The harness also accepts `TerminalEvent` for mouse input. Its context provides focus and reveal operations. Use `transaction` to batch updates and `unmount` to release the mounted screen. Metrics are available when diagnosing update behaviour.
-
-## Repository checks
-
-Run commands from the repository root with Swift 6.3. The PTY scripts require Linux and Python 3.
-
-```sh
-swift build -j 4
-swift test -j 4
-```
-
-Check the public API from an external Swift package, including macro expansion and module boundaries.
-
-```sh
-bash Scripts/test-terminalui-components-consumer.sh
-```
-
-After building, exercise keyboard and mouse input, resizing and terminal restoration.
-
-```sh
-python3 Scripts/test-terminalui-components-pty.py
-python3 Scripts/test-terminalui-layout-pty.py
-python3 Scripts/test-terminalui-layout-pty.py --no-mouse
-python3 Scripts/test-terminalui-pty.py
-python3 Scripts/test-terminalui-engine-pty.py
-```
-
-The repository-browser checks use temporary Git repositories and verify that browsing preserves their working files, index and branch. Interaction probes live under `Tests/Fixtures`, and runnable examples live under `Examples`.
-
-PTY checks cover the host on Linux. Validate Unicode display, modified key reporting and terminal cleanup in the target emulator or multiplexer when changing those behaviours.
-
-The latency test measures input dispatch, painting, frame encoding and a memory sink for a retained document with and without its scrollbar. The highlighted document benchmark measures scrolling and repainting in memory. Run both at the baseline and the candidate revision with the same build settings.
-
-```sh
-swift test -j 4 --filter TerminalHostLatencyTests
-swift run HighlightedScrollDemo --benchmark
-```
+[Custom controls and integration](Engine.md) · [Retained surfaces](../Sources/TerminalUICore/RetainedSurface.swift) · [Custom layouts](../Sources/TerminalUICore/ElementLayout.swift) · [Container metadata](../Sources/TerminalUICore/ElementContainer.swift)
