@@ -1,24 +1,41 @@
 # TerminalUI
 
-**Build terminal interfaces with a declarative Swift layout DSL.**
+TerminalUI is a Swift framework for building interactive terminal applications such as repository browsers, text editors and multi-pane workspaces. Compose screens from rows, columns, panels and controls that adapt as the terminal resizes.
 
-Compose screens from rows, columns, panels and interactive controls. Describe how content should fit, grow and align, bind controls to your state, and let TerminalUI handle layout and interaction as the terminal resizes.
+![The layout demo with a topic list, an inspector and a multiline command editor](Documentation/Images/layout-workspace.png)
 
-- **Readable layouts.** Nest views to express the structure of your screen, with sizing and styling alongside the content they affect.
-- **Flexible sizing.** Combine fixed sidebars, expanding workspaces and content that grows within a limit. Sizes and spacing use terminal cells.
-- **Interactive by default.** Use text editors, lists, tables, menus and dialogs with keyboard navigation and scrolling.
-- **Mouse support.** Click to focus controls, activate buttons, select list and table rows, and position the text cursor. Use the mouse wheel to scroll the content under the pointer.
-- **Reusable Swift views.** Extract components, share state and use ordinary Swift conditionals to build dynamic screens.
+- Build resizable sidebars, tabbed panels and scrolling detail panes.
+- Edit text and browse lists and tables with the keyboard or optional mouse input.
+- Add searchable command menus, dialogs and notification banners. Style the screen with built-in themes.
 
-![A TerminalUI workspace with navigation, an inspector and a multiline command editor](Documentation/Images/layout-workspace.png)
+## Getting started
 
-Requires **Swift 6.3**. Add the `TerminalUI` library product to your Swift Package Manager executable target. Interactive terminal support is tested on Linux.
+Use Swift 6.3 and run the app in an interactive terminal. Terminal interaction is tested on Linux, and macOS CI checks foreground terminal input. The package declares macOS 14 as its minimum macOS version.
 
-## A small app, a complete screen
+Add the package dependency and link the `TerminalUI` library product to your SwiftPM executable target. To try the notes app in a new package, create this `Package.swift` in an empty directory.
 
-This notes app binds an editor to a live preview. The draft panel grows to eight rows, while the preview fills the remaining space and scrolls when needed.
+```swift
+// swift-tools-version: 6.3
+import PackageDescription
 
-Enter submits the draft and clears the editor. The preview shows the last submitted note until you start typing again. Use Shift+Enter for a newline when your terminal reports it as a distinct key.
+let package = Package(
+    name: "Notes",
+    platforms: [.macOS(.v14)],
+    dependencies: [
+        .package(url: "https://github.com/nicholascross/TerminalUI.git", exact: "0.7.0")
+    ],
+    targets: [
+        .executableTarget(
+            name: "Notes",
+            dependencies: [.product(name: "TerminalUI", package: "TerminalUI")]
+        )
+    ]
+)
+```
+
+### A notes app with a live preview
+
+Save this as `Sources/Notes/NotesApp.swift`. The editor and preview share the draft through `$draft`, so the preview updates as you type.
 
 ```swift
 import TerminalUI
@@ -68,70 +85,22 @@ struct NotesView: TerminalView {
 }
 ```
 
-`@TerminalApplication` supplies the application entry point. `@TerminalComponent` connects local `@State` to the view; passing `$draft` to the editor keeps the preview in sync as you type.
+Run `swift run Notes` from the package directory. Press Enter to submit and clear the draft. The preview shows the last submitted note until you start typing again. Use Shift+Enter to insert a newline when your terminal reports it as a distinct key. To exit, press Ctrl-C or activate **Quit**.
 
-The example enables mouse input through `configuration`. Plain applications default to mouse input disabled to preserve normal terminal text selection. The demos below enable it by default; pass `--no-mouse` to disable it.
+## Included demos
 
-## Layout that reads like your screen
+Run these commands from a checkout of TerminalUI.
 
-Use `Column` for vertical sections and `Row` for side-by-side panes. Wrap related content in a `Panel`, add a `ScrollView` for longer content, and use `Spacer` to push controls apart.
+| Demo | What to try | Command |
+| --- | --- | --- |
+| [Layout](Examples/LayoutDemo/README.md) | Resize the sidebar, switch inspector tabs or press Ctrl-P to search for a command. | `swift run LayoutDemo` |
+| [Repository browser](Examples/RepositoryDemo/README.md) | Browse branches and commits or inspect file diffs. Requires Git on your `PATH`. | `swift run RepositoryDemo --repo .` |
+| [Highlighted scroll](Examples/HighlightedScrollDemo/README.md) | Scroll through and select text in a long, syntax-highlighted Swift document. | `swift run HighlightedScrollDemo` |
+| [Engine](Examples/EngineDemo/README.md) | Browse topics and toggle formats in linked lists built with the lower-level API. | `swift run EngineDemo` |
 
-```swift
-Row(spacing: 1) {
-    Panel("Navigation") {
-        Column(spacing: 1) {
-            Text("Overview").role(.heading)
-            Text("Activity")
-            Text("Settings")
-        }
-    }
-    .width(.fixed(24))
+![The layout demo's searchable command menu for switching panes](Documentation/Images/layout-commands.png)
 
-    Panel("Workspace") {
-        ScrollView(id: "workspace") {
-            Paragraph("The workspace uses the remaining width and height.")
-        }
-    }
-}
-```
-
-Most views choose a useful size automatically: text fits its content, while lists, tables and scroll views expand. Override sizing where the design calls for it:
-
-| Intent | Modifier |
-| --- | --- |
-| Keep a sidebar 24 cells wide | `.width(.fixed(24))` |
-| Let a panel grow up to eight rows | `.height(.fit(maximum: 8))` |
-| Keep a list as tall as its content | `.height(.content)` |
-
-Add padding, alignment and text styles where you need them. Layouts adjust to the available terminal space as the window resizes.
-
-## From a screen to an application
-
-Extract any part of a screen into a `TerminalView` with a `body: some TerminalView`. Keep local values in `@State` and use `@Binding` when views share editable data.
-
-Add lists, tables, segmented pickers, tabbed panels or searchable menus as your application grows. Controls support keyboard navigation and callbacks for actions such as activating a button or submitting text.
-
-![A searchable command menu for navigating between panes](Documentation/Images/layout-commands.png)
-
-Choose a built-in theme at the application level, as the example does with `.nord()`. Text roles such as `.heading` and `.secondary` keep styling consistent across the screen.
-
-## Try it
-
-From a checkout of this repository:
-
-```sh
-# Explore layouts and interactive controls.
-swift run LayoutDemo
-
-# Browse a Git repository.
-swift run RepositoryDemo --repo /path/to/repository
-```
-
-The [layout demo](Examples/LayoutDemo/README.md) is a starting point for composing your own screen. The [repository browser](Examples/RepositoryDemo/README.md) shows how to organise a larger application into views and shared state.
-
-The [highlighted scroll demo](Examples/HighlightedScrollDemo/README.md) shows a long Swift document with syntax highlighting and includes a scroll benchmark.
-
-![The repository browser with branches, commits, files and a detail inspector](Documentation/Images/repository-browser.png)
+![The repository browser showing files, branches and commits alongside a working tree diff](Documentation/Images/repository-browser.png)
 
 ## Learn more
 
