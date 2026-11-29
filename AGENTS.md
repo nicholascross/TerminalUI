@@ -18,6 +18,7 @@ Documentation explains the current system. Its purpose is to reduce the effort r
 - Treat the implementation as the primary source of truth. Verify architectural and behavioural claims against execution paths, public interfaces and relevant tests.
 - Names, comments, directory structure and existing documentation can guide investigation. Verify what the system actually does before relying on them.
 - Distinguish implemented behaviour, intended contracts, current limitations and proposals. Correct inaccurate claims and keep performance statements within the scope of the evidence.
+- Treat proposed README layouts and sample copy as illustrative. Before publishing capability or platform support claims, verify them against the public APIs, package configuration, and relevant tests or CI. Distinguish declared platform requirements from behaviour verified on each platform.
 
 ### Language
 
@@ -29,9 +30,17 @@ Documentation explains the current system. Its purpose is to reduce the effort r
 
 Give each document a clear purpose and audience.
 
-- Architecture documentation explains responsibilities, relationships, ownership, lifetimes, contracts, invariants and meaningful design constraints.
-- API documentation explains how to use the system.
-- Development documentation explains how to build, test, debug and maintain the project.
+| Document | Primary question |
+| --- | --- |
+| Root README | What can I do with this? |
+| API guides | How do I use it? |
+| Architecture | How does it work? |
+| Development guide | How do I maintain it? |
+| `AGENTS.md` | How should changes be approached? |
+
+The root README explains what TerminalUI does, what developers can build with it and how to get started. Show capabilities through concise descriptions, screenshots and representative examples. Put internal implementation details in the relevant technical documentation.
+
+Architecture documentation explains responsibilities, relationships, ownership, lifetimes, contracts, invariants and meaningful design constraints. Development documentation covers building, testing and debugging the project.
 
 Preserve significant design rationale and non-obvious correctness requirements. Include regression scenarios only when they clarify an important contract. Omit mechanics apparent in readable code, inventories that duplicate the implementation, historical comparisons, speculative capabilities and development progress or completion summaries.
 
