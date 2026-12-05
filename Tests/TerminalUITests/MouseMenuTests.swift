@@ -61,6 +61,22 @@ struct MouseMenuTests {
         #expect(engine.handleMouseEvent(.init(.release, column: 12, row: 1)).action == nil)
     }
 
+    @Test func `menu bar press uses the hit before focus shifts the items`() {
+        let engine = UIEngine()
+        let root = Element.column([
+            .textField(id: "other", value: ""),
+            .menuBar(id: "bar", items: items, selection: "one"),
+        ])
+        #expect(engine.render(root, width: 30, height: 2)[1].hasPrefix("*One Two"))
+        #expect(engine.handleMouseEvent(.init(.press, column: 5, row: 1)).action == .selectionChanged("bar", "two"))
+        #expect(engine.render(root, width: 30, height: 2)[1].hasPrefix(">*One Two"))
+        #expect(engine.handleMouseEvent(.init(.release, column: 5, row: 1)).action == nil)
+
+        #expect(engine.handleMouseEvent(.init(.press, column: 6, row: 1)).action == .selectionChanged("bar", "two"))
+        _ = engine.render(root, width: 30, height: 2)
+        #expect(engine.handleMouseEvent(.init(.release, column: 6, row: 1)).action == .activated("two"))
+    }
+
     @Test func `narrow menu bar and tabs hit only visible items`() {
         let engine = UIEngine()
         let items = [MenuItem(id: "one", title: "Alpha"), MenuItem(id: "two", title: "Beta")]
@@ -72,6 +88,8 @@ struct MouseMenuTests {
         let tabs = Element.segmentedPicker(id: "tabs", tabs: [Tab(id: "one", title: "One"), Tab(id: "two", title: "Two")], selection: "one")
         _ = engine.render(tabs, width: 16, height: 1)
         #expect(engine.handleMouseEvent(.init(.press, column: 8, row: 0)).action == .selectionChanged("tabs", "two"))
+        _ = engine.render(tabs, width: 16, height: 1)
+        #expect(engine.handleMouseEvent(.init(.release, column: 8, row: 0)).action == nil)
     }
 
     @Test func `ordinary list click selects without submitting but explicit row activation works with enter`() {

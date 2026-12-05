@@ -134,13 +134,13 @@ public struct Element {
     }
     /// Switch sections with Left/Right or Home/End; selection remains application-owned.
     public static func segmentedPicker(id: String, tabs: [Tab], selection: String?) -> Self {
-        .custom(TabsWidget(id: id, tabs: tabs, selection: selection))
+        let strip = TabsWidget(tabs: tabs, selection: selection)
+        return .surface(strip, id: id, focusable: strip.isFocusable)
     }
 
     package static func panelTabStrip(id: String, tabs: [Tab], selection: String, shortcutHints: [String: String]) -> Self {
-        let strip = TabsWidget(id: id, tabs: tabs, selection: selection, headerShortcutHints: shortcutHints)
-        var element = Self.custom(strip)
-        element.allowsFocus = false
+        let strip = TabsWidget(tabs: tabs, selection: selection, headerShortcutHints: shortcutHints)
+        var element = Self.surface(strip, id: id)
         element.panelTabLabelWidth = strip.selectedLabelWidth
         return element
     }

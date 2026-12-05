@@ -72,6 +72,7 @@ Keep control IDs stable while they refer to the same content. The host retains f
 - Editors insert newlines on Enter by default. With `.onSubmit("action")`, Enter emits that action and Shift+Enter inserts a newline when reported distinctly.
 - Lists and tables emit selection changes as navigation moves. `.onSubmit("action")` adds Enter activation; `ListRow(activationID:)` supplies a row-specific action.
 - `.multiSelectList(id:rows:selection:axis:)` takes a set of checked row IDs. Space and primary clicks emit `.selectionChanged(listID, rowID)`. Toggle the given ID in your set. Arrow keys move the highlight within the list and scroll along its axis.
+- A segmented picker selects a tab on pointer press.
 - Paste inserts text without activating controls. `.pasteTruncated` reports input exceeding the configured byte limit.
 
 Scroll views support arrows, Page Up/Down, Home and End. They reveal focused children, clamp after resizing and optionally follow the end of content with `followsEnd: true`.
@@ -88,7 +89,9 @@ Raw menus use `MenuItem` values and application-owned search and selection.
 | `.menuBar(id:items:selection:focusedItem:compact:)` | `.selectionChanged(barID, itemID)` updates the keyboard highlight. | `.activated(itemID)` |
 | `.menu(id:title:items:query:selection:notice:)` | `.textChanged(id + ".search", value)` and `.selectionChanged(id + ".items", itemID)` | `.activated(itemID)` |
 
-A menu bar's `selection` marks the current destination separately from `focusedItem`. Searchable menus filter titles; Escape emits `.dismissRequested(id)`, while their Return button emits `.activated(id + ".back")`. Close the overlay in response to either dismissal action.
+A menu bar's `selection` marks the current destination separately from `focusedItem`. A pointer press updates the highlight. Release over the same available item to activate it.
+
+Searchable menus filter titles; Escape emits `.dismissRequested(id)`, while their Return button emits `.activated(id + ".back")`. Close the overlay in response to either dismissal action.
 
 Set `MenuItem.shortcut` for a local character shortcut and `globalShortcuts` for modified keys that work elsewhere in the active screen. A global shortcut emits an action; the application chooses whether to move focus. An overlay suspends shortcuts on the content it covers, and an active dialog restricts shortcuts to its own contents. Duplicate shortcuts take the first matching item; an unavailable match does not fall through.
 

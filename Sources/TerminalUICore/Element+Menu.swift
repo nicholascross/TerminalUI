@@ -8,7 +8,8 @@ extension Element {
     /// Duplicate global shortcuts resolve to the first matching item in tree order.
     public static func menuBar(id: String, items: [MenuItem], selection: String?, focusedItem: String? = nil,
                                compact: Bool = false) -> Self {
-        var bar = Self.custom(MenuBarWidget(id: id, items: items, selection: selection, focusedItem: focusedItem, compact: compact))
+        let surface = MenuBarWidget(id: id, items: items, selection: selection, focusedItem: focusedItem, compact: compact)
+        var bar = Self.surface(surface, id: id, focusable: surface.isFocusable)
         bar.bindMenuShortcuts(items)
         return bar
     }

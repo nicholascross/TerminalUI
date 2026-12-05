@@ -95,9 +95,10 @@ struct PackageComponentConsumer {
         let table = relocated ? Element.surface(TableSurface(columns: columns, rows: rows, selection: "a", bordered: false),
                                                  id: "table", focusable: true, scrollable: true)
             : .table(id: "table", columns: columns, rows: rows, selection: "a")
-        let picker = relocated ? Element.custom(TabsWidget(id: "tabs", tabs: tabs, selection: "a"))
+        let picker = relocated ? Element.surface(TabsWidget(tabs: tabs, selection: "a"), id: "tabs", focusable: true)
             : .segmentedPicker(id: "tabs", tabs: tabs, selection: "a")
-        let bar = relocated ? Element.custom(MenuBarWidget(id: "menu", items: items, selection: "a", focusedItem: nil, compact: false))
+        let bar = relocated ? Element.surface(MenuBarWidget(id: "menu", items: items, selection: "a", focusedItem: nil, compact: false),
+                                              id: "menu", focusable: true)
             : .menuBar(id: "menu", items: items, selection: "a")
         let divider = relocated ? Element.surface(DividerSurface()) : .divider()
         let text = (relocated ? Element.surface(TextSurface(content: .paragraph(.styled(spans)))) : .paragraph(spans)).textSelection()

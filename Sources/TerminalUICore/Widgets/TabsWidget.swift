@@ -1,6 +1,6 @@
 /// A controlled tab strip. The application applies selection actions to its next view.
-struct TabsWidget: CustomWidget {
-    let id: String?
+struct TabsWidget: RetainedSurface {
+    typealias State = Void
     let tabs: [Tab]
     let selection: String?
     var headerShortcutHints: [String: String]? = nil
@@ -9,18 +9,16 @@ struct TabsWidget: CustomWidget {
         tabs.first(where: { $0.id == selection }).map { min(4096, width(of: $0.title) + 2) } ?? 0
     }
 
-    func measure(context: WidgetMeasureContext) -> WidgetSize {
-        let width = totalWidth(of: visibleLabels(width: context.width, focused: false))
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize {
+        let width = totalWidth(of: visibleLabels(width: context.width))
         return WidgetSize(width: min(4096, context.width, width), height: 1)
     }
 
-    private func labels(focused: Bool, includeHints: Bool = false) -> [String] {
-        let focusID = tabs.first(where: { $0.id == selection })?.id ?? tabs.first?.id
-        return tabs.map { tab in
+    private func labels(includeHints: Bool = false) -> [String] {
+        tabs.map { tab in
             let selected = tab.id == selection
-            let hasFocus = focused && tab.id == focusID
             guard let headerShortcutHints else {
-                return (hasFocus ? ">" : " ") + (selected ? "*" : " ") + tab.title + " "
+                return " " + (selected ? "*" : " ") + tab.title + " "
             }
             let hint = includeHints ? headerShortcutHints[tab.id].map { " " + $0 } ?? "" : ""
             return " " + tab.title + hint + " "
@@ -35,16 +33,18 @@ struct TabsWidget: CustomWidget {
         labels.reduce(0) { min(4097, $0 + width(of: $1)) }
     }
 
-    private func visibleLabels(width available: Int, focused: Bool) -> [String] {
-        let hintedLabels = labels(focused: focused, includeHints: true)
+    private func visibleLabels(width available: Int) -> [String] {
+        let hintedLabels = labels(includeHints: true)
         return headerShortcutHints != nil && totalWidth(of: hintedLabels) > available
-            ? labels(focused: focused) : hintedLabels
+            ? labels() : hintedLabels
     }
 
-    private func itemLayout(width available: Int, focused: Bool) -> [(index: Int, column: Int, width: Int, label: String)] {
-        let labels = visibleLabels(width: available, focused: focused)
+    func place(in context: SurfaceAllocation, state: inout Void) -> Placement {
+        let available = context.size.width
+        let labels = visibleLabels(width: available)
         let widths = labels.map { width(of: $0) }
         let selectedIndex = tabs.firstIndex { $0.id == selection } ?? 0
+        let focusID = headerShortcutHints == nil && !tabs.isEmpty ? tabs[selectedIndex].id : nil
         var start = 0
         var used = 0
         if !tabs.isEmpty {
@@ -57,35 +57,61 @@ struct TabsWidget: CustomWidget {
             }
         }
         var column = 0
-        return (start..<tabs.count).compactMap { index in
-            defer { column += widths[index] }
-            guard column < available else { return nil }
-            return (index, column, min(widths[index], available - column), labels[index])
+        var items: [Placement.Item] = []
+        for index in start..<tabs.count {
+            guard column < available else { break }
+            let id = tabs[index].id
+            let end = min(column + widths[index], available)
+            items.append(.init(id: id, columns: column..<end, label: labels[index],
+                               selected: id == selection, showsFocusMarker: id == focusID))
+            column += widths[index]
+        }
+        return Placement(items: items)
+    }
+
+    func respond(to event: TerminalEvent, context: SurfaceInput<[Placement.Item]>, state: inout Void) -> UIEventResult? {
+        switch event {
+        case let .key(key):
+            return respond(to: key, context: context)
+        case let .mouse(mouse):
+            guard mouse.kind == .press else { return nil }
+            let action = context.hit.flatMap { $0.id == selection ? nil : UIAction.selectionChanged(context.id, $0.id) }
+            return .rebuild(action: action)
         }
     }
 
-    func mouseTarget(at mouse: MouseEvent, context: WidgetMouseContext) -> String? {
-        guard mouse.row == 0, let hit = itemLayout(width: context.size.width, focused: context.focused).first(where: {
-            mouse.column >= $0.column && mouse.column < $0.column + $0.width
-        }) else { return nil }
-        return tabs[hit.index].id
-    }
+    struct Placement: RetainedSurfacePlacement {
+        struct Item {
+            let id: String
+            let columns: Range<Int>
+            let label: String
+            let selected: Bool
+            let showsFocusMarker: Bool
+        }
 
-    func respond(to mouse: MouseEvent, context: WidgetMouseContext) -> WidgetResponse {
-        guard mouse.kind == .press, let id, let target = mouseTarget(at: mouse, context: context) else { return .unhandled }
-        return target == selection ? .consumed : .action(.selectionChanged(id, target))
-    }
+        let items: [Item]
+        var input: [Item]? { items }
 
-    func draw(in canvas: inout Canvas, context: WidgetDrawContext) {
-        for entry in itemLayout(width: canvas.width, focused: context.focused) {
-            let style = !context.enabled ? context.theme.disabled :
-                (tabs[entry.index].id == selection ? context.theme.selection : context.style)
-            canvas.write(entry.label, x: entry.column, y: 0, style: style, clipWidth: entry.width)
+        static func hit(at mouse: MouseEvent, input: [Item], context: SurfaceTargetContext) -> SurfaceHit? {
+            guard mouse.row == 0 else { return nil }
+            return input.first { $0.columns.contains(mouse.column) }.map { SurfaceHit(id: $0.id) }
+        }
+
+        func draw(in drawing: inout SurfaceDrawing) {
+            let background = drawing.resolved(.normal)
+            let baseStyle = drawing.resolved(drawing.role)
+            drawing.fill(style: background)
+            for item in items {
+                var style = !drawing.enabled ? drawing.theme.disabled : item.selected ? drawing.theme.selection : baseStyle
+                if style.background == .default { style.background = background.background }
+                let label = drawing.focused && item.showsFocusMarker ? ">" + item.label.dropFirst() : item.label
+                drawing.write(label, row: 0, column: item.columns.lowerBound, style: style, width: item.columns.count)
+            }
         }
     }
 
-    func respond(to key: KeyEvent, context: WidgetEventContext) -> WidgetResponse {
-        guard let id, !tabs.isEmpty else { return .unhandled }
+    private func respond(to key: KeyEvent, context: SurfaceInput<[Placement.Item]>) -> UIEventResult? {
+        guard !tabs.isEmpty else { return nil }
         let current = tabs.firstIndex { $0.id == selection }
         let next: Int
         switch key {
@@ -93,8 +119,8 @@ struct TabsWidget: CustomWidget {
         case .right: next = min(tabs.count - 1, (current ?? -1) + 1)
         case .home: next = 0
         case .end: next = tabs.count - 1
-        default: return .unhandled
+        default: return nil
         }
-        return tabs[next].id == selection ? .consumed : .action(.selectionChanged(id, tabs[next].id))
+        return .rebuild(action: tabs[next].id == selection ? nil : .selectionChanged(context.id, tabs[next].id))
     }
 }

@@ -14,7 +14,7 @@ private final class Composition: TerminalApplication {
 
     func view() -> Element {
         let tabs = [Tab(id: "document", title: "Document"), Tab(id: "preview", title: "Preview")]
-        let header = TabsWidget(id: "tabs", tabs: tabs, selection: tab, headerShortcutHints: [:])
+        let header = TabsWidget(tabs: tabs, selection: tab, headerShortcutHints: [:])
         let outline = Outline(title: "Workspace", hasHeader: true, minimumHeaderWidth: header.selectedLabelWidth)
         let paragraph = TextSurface(content: .paragraph(.styled([
             TextSpan((0 ..< 30).map { "Selectable row \($0)" }.joined(separator: "\n"), role: .accent),
@@ -33,7 +33,7 @@ private final class Composition: TerminalApplication {
                 .height(.fill()),
         ])
         let pane = Element.layout(outline, children: [
-            .custom(header).focusable(false), tab == "document" ? document : .text("Preview page"),
+            .retainedSurface(header, id: "tabs"), tab == "document" ? document : .text("Preview page"),
         ]).decorated(outline.decoration, focusesDescendantOnPress: true)
             .focusDelegating(toChild: 0, fallbackKeys: [.left, .right], onPress: true) { action, id in
                 if case let .selectionChanged(control, _) = action { return control == id }

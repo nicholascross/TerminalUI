@@ -88,7 +88,7 @@ public struct SurfaceInput<Geometry> {
 
     public func activation(_ id: String) -> UIAction { activation(id, fallback: id) }
 
-    func activation(_ id: String, fallback: String) -> UIAction {
+    package func activation(_ id: String, fallback: String) -> UIAction {
         .activated(context.actionID(for: id, fallback: fallback))
     }
     public func invalidateLayout() { context.invalidateLayout() }
