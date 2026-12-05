@@ -389,7 +389,6 @@ private struct EmptySurface: RetainedSurface, RetainedSurfacePlacement {
     typealias Input = Void
 
     var measurementKey: AnyHashable? { 0 }
-    var placementKey: AnyHashable? { 0 }
 
     func layoutPreference(vertical: Bool) -> LayoutPreference { .flexible() }
 
