@@ -13,10 +13,6 @@ package protocol ComponentDescriptor {
     func body(context: AnyObject) -> Element
 }
 
-extension ComponentDescriptor {
-    package func hasSameInputs(as previous: any ComponentDescriptor) -> Bool { false }
-}
-
 package struct ComponentBoundary: Equatable {
     package let identity: String
     package let revision: UInt64
