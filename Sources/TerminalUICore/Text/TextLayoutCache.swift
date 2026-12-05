@@ -77,12 +77,6 @@ package final class TextLayoutCache {
         return layout(key) { .plain(WrappedText(text, width: width, tracksSource: tracksSource)) }
     }
 
-    package func layout(_ spans: [TextSpan], width: Int) -> WrappedStyledText {
-        let entry = entry(spans, width: width)
-        guard case let .styled(wrapped) = entry.layout else { preconditionFailure("Unexpected text layout") }
-        return wrapped
-    }
-
     package func entry(_ spans: [TextSpan], width: Int?, tracksSource: Bool = false, reusing cached: Entry? = nil) -> Entry {
         if let cached, cached.key.width == width, cached.key.styled, cached.key.tracksSource == tracksSource {
             touch(cached)
