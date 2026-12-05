@@ -11,10 +11,6 @@ static int valid_descriptor(int descriptor) {
     return 1;
 }
 
-int tui_wait_readable(int terminal, int signals, int timeout_ms) {
-    return tui_wait_readable_updates(terminal, signals, -1, timeout_ms);
-}
-
 int tui_wait_readable_updates(int terminal, int signals, int updates, int timeout_ms) {
     if (!valid_descriptor(terminal) || !valid_descriptor(signals) || (updates != -1 && !valid_descriptor(updates)) || timeout_ms < 0) {
         errno = EINVAL;

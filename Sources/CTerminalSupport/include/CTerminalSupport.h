@@ -17,9 +17,8 @@ int tui_command_spawn(pid_t *child, char *const argv[]);
 int tui_command_poll(pid_t child, int *exit_code, int *signal_number);
 
 // select-based terminal readiness for macOS, where poll does not support /dev/tty.
-// Read returns a mask: 1 for terminal input, 2 for the signal pipe; -1 on error.
-int tui_wait_readable(int terminal, int signals, int timeout_ms);
-// Adds a dedicated application-update descriptor (-1 disables it); bit 4 reports updates.
+// Read returns a mask: 1 for terminal input, 2 for signals, 4 for application updates.
+// Pass -1 for updates to disable that descriptor. Returns 0 on timeout or -1 on error.
 int tui_wait_readable_updates(int terminal, int signals, int updates, int timeout_ms);
 // Write returns 1 when writable, 0 on timeout, or -1 on error.
 int tui_wait_writable(int terminal, int timeout_ms);
