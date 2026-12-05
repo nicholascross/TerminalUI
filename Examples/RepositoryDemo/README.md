@@ -14,6 +14,8 @@ Git must be available on `PATH`. Omit `--repo` to browse the current directory, 
 
 Select a file to inspect its working diff; choose Staged diff for index changes. Select a branch to read its history without checking it out. Select a commit to see its message, metadata, file statistics and patch. Newer and Older step through the latest 50 commits on HEAD.
 
+The inspector displays one row per output line and clips long lines at the right edge. Use the mouse wheel or focus Inspect to scroll with the keyboard. End jumps to the last page of the output, and a new inspection starts at the top.
+
 | Input | Action |
 | --- | --- |
 | Alt+1–4 | Focus Files, Branches, Commits or Inspect. |

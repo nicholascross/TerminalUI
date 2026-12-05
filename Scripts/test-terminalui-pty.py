@@ -175,6 +175,36 @@ for columns, rows in [(120, 40), (60, 32)]:
         s.stop()
 print('Alt/Control-number pane navigation, modal trapping and filter preservation passed')
 
+with tempfile.TemporaryDirectory(prefix='terminalui-large-patch-') as directory:
+    repo = Path(directory)
+    git = ['git', '-C', directory, '-c', 'user.name=Demo Test', '-c', 'user.email=demo@example.test']
+    subprocess.run(git + ['init', '-b', 'main'], check=True, capture_output=True)
+    (repo / 'large.txt').write_text(''.join(f'patch line {i:04d}\n' for i in range(5_000)))
+    subprocess.run(git + ['add', 'large.txt'], check=True, capture_output=True)
+    subprocess.run(git + ['commit', '-m', 'Large patch'], check=True, capture_output=True)
+    subprocess.run(git + ['commit', '--allow-empty', '-m', 'Small followup'], check=True, capture_output=True)
+
+    with TerminalSession(BINARY, '--repo', directory) as s:
+        s.wait('Ready · read-only repository')
+        s.send(b'\x1b3\x1b[B')
+        s.wait('+patch line 0000')
+        top_thumb = next(index for index, line in enumerate(s.screen()) if '█' in line)
+        s.send(b'\x1b4\x1b[6~')
+        s.wait('+patch line 0000', absent=True)
+        assert any('+patch line' in line for line in s.screen())
+        s.send(b'\x1b[F')
+        s.wait('+patch line 4999')
+        assert any('█' in line for line in s.screen()[top_thumb + 1:])
+        assert '█' not in s.screen()[top_thumb]
+        s.send(b'\x1b[H')
+        s.wait('+patch line 0000')
+        s.send(b'\x1b[F\x1b3\x1b[A')
+        s.wait('Author:')
+        s.send(b'\x1b[B')
+        s.wait('+patch line 0000')
+        s.stop()
+print('Large patch paging, final line, scrollbar and scroll reset passed')
+
 for arguments, by_signal in [((), True), (('--no-mouse',), False)]:
     with RepositorySession(*arguments) as s:
         mouse = '--no-mouse' not in arguments

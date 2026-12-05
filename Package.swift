@@ -53,7 +53,11 @@ let package = Package(
         .target(name: "TerminalUIArgumentParser", dependencies: [
             "TerminalUI", "TerminalUIComponentMacros", .product(name: "ArgumentParser", package: "swift-argument-parser"),
         ]),
-        .target(name: "RepositoryDemoSupport", dependencies: ["TerminalUI"], path: "Examples/RepositoryDemo/Support"),
+        .target(
+            name: "RepositoryDemoSupport",
+            dependencies: ["TerminalUI", "TerminalUIEngine", "TerminalUIBridge"],
+            path: "Examples/RepositoryDemo/Support"
+        ),
         .executableTarget(name: "RepositoryDemo", dependencies: [
             "RepositoryDemoSupport", "TerminalUI", "TerminalUIArgumentParser",
             .product(name: "ArgumentParser", package: "swift-argument-parser"),

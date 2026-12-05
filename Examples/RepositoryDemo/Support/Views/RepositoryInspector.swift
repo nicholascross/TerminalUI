@@ -1,5 +1,5 @@
-import Foundation
 import TerminalUI
+import TerminalUIBridge
 
 struct RepositoryInspector: TerminalView {
     let title: String
@@ -32,21 +32,8 @@ private struct RepositoryOutput: EquatableTerminalView, Equatable {
     let output: String
 
     var body: some TerminalView {
-        ScrollView(id: "output", showsScrollbar: true) {
-            Column {
-                for line in output.components(separatedBy: "\n") {
-                    Text(line).role(role(for: line))
-                }
-            }
-        }
-        .focusTarget(RepositoryPane.inspector)
-        .shortcutHints("↑/↓ scroll · PgUp/PgDn page · Home/End jump")
-    }
-
-    private func role(for line: String) -> TextRole {
-        if line.hasPrefix("+") { return .success }
-        if line.hasPrefix("-") { return .error }
-        if line.hasPrefix("@@") { return .info }
-        return .normal
+        EngineContent(.retainedSurface(RepositoryOutputSurface(output), id: "output", focusable: true, scrollable: true))
+            .focusTarget(RepositoryPane.inspector)
+            .shortcutHints("↑/↓ scroll · PgUp/PgDn page · Home/End jump")
     }
 }

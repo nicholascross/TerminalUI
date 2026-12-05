@@ -161,7 +161,7 @@ To copy on mouse release, set `TerminalConfiguration(mouseEnabled: true, copyOnS
 
 Use `.wrapping(false)` on a plain or styled paragraph to keep one row per source line and clip at the right edge. A selection that reaches the right edge of a clipped row includes its hidden tail. Rebuilds preserve the selection while the same selectable element has the same source text.
 
-The host requires a controlling TTY and rejects `TERM=dumb`. It restores terminal settings on normal exit, cancellation and handled termination signals. Unicode widths and modified key reporting depend on the emulator; Shift+Enter requires distinct terminal reporting. Job-control suspension and full bidirectional text layout are not implemented. Text measurement is limited to 100,000 graphemes and scrollable content to 4,096 rows.
+The host requires a controlling TTY and rejects `TERM=dumb`. It restores terminal settings on normal exit, cancellation and handled termination signals. Unicode widths and modified key reporting depend on the emulator; Shift+Enter requires distinct terminal reporting. Job-control suspension and full bidirectional text layout are not implemented. Built-in text layout processes up to 100,000 graphemes per element. `ScrollView` content is limited to 4,096 layout rows.
 
 ## Rendering without a terminal
 
