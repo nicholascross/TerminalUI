@@ -204,7 +204,7 @@ struct NegotiatedLayoutTests {
             ScrollView(id: "scroll") {
                 Column { for index in 0..<30 { Text("Line \(index)") } }
             }.width(.fixed(12))
-            Element.custom(ProbeWidget(probe: probe)).width(.fill())
+            Element.retainedSurface(ProbeWidget(probe: probe)).width(.fill())
         }
         let engine = UIEngine()
         _ = engine.renderGrid(root, width: 24, height: 5)
@@ -240,7 +240,7 @@ struct NegotiatedLayoutTests {
         theme.normal.bold = false
         let engine = UIEngine(theme: theme)
         let root = Column {
-            Element.custom(ThemeSizeWidget())
+            Element.retainedSurface(ThemeSizeWidget())
             Text("After")
         }
         #expect(engine.render(root, width: 12, height: 5)[1].hasPrefix("After"))
@@ -252,19 +252,21 @@ struct NegotiatedLayoutTests {
 
 private final class DrawProbe { var draws = 0 }
 
-private struct ProbeWidget: CustomWidget {
+private struct ProbeWidget: RetainedSurface, RetainedSurfacePlacement {
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
     let probe: DrawProbe
-    var id: String? { nil }
-    func measure(width: Int) -> WidgetSize { WidgetSize(width: 5, height: 1) }
-    func draw(in canvas: inout Canvas, focused: Bool) {
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize { WidgetSize(width: 5, height: 1) }
+    func draw(in drawing: inout SurfaceDrawing) {
         probe.draws += 1
-        canvas.write("Probe", x: 0, y: 0)
+        drawing.write("Probe", row: 0)
     }
 }
 
-private struct ThemeSizeWidget: CustomWidget {
-    var id: String? { nil }
-    func measure(context: WidgetMeasureContext) -> WidgetSize {
+private struct ThemeSizeWidget: RetainedSurface, RetainedSurfacePlacement {
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize {
         WidgetSize(width: 1, height: context.theme.normal.bold ? 2 : 1)
     }
+
+    func draw(in drawing: inout SurfaceDrawing) {}
 }

@@ -108,7 +108,7 @@ struct FoundationalContractsTests {
     @Test func `captured surfaces can remeasure with retained state and repaint within stable ancestors`() {
         let observations = DragObservations()
         let drag = Element.retainedSurface(DragSurface(observations: observations), id: "drag")
-        let unchanged = Element.custom(PaintCounter(observations: observations)).width(.fixed(8))
+        let unchanged = Element.retainedSurface(PaintCounter(observations: observations)).width(.fixed(8))
         let root = Element.row([.column([drag, .text("below")]).width(.fixed(8)), unchanged])
         let engine = UIEngine()
         let size = WidgetSize(width: 24, height: 6)
@@ -256,10 +256,9 @@ private struct DragSurface: RetainedSurface {
     }
 }
 
-private struct PaintCounter: CustomWidget {
+private struct PaintCounter: RetainedSurface, RetainedSurfacePlacement {
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
     let observations: DragObservations
-    var id: String? { nil }
-    var isFocusable: Bool { false }
-    func measure(context: WidgetMeasureContext) -> WidgetSize { .init(width: 8, height: 1) }
-    func draw(in canvas: inout Canvas, context: WidgetDrawContext) { observations.siblingPaints += 1 }
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize { .init(width: 8, height: 1) }
+    func draw(in drawing: inout SurfaceDrawing) { observations.siblingPaints += 1 }
 }

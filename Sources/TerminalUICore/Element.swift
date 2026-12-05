@@ -145,10 +145,6 @@ public struct Element {
         return element
     }
 
-    @available(*, deprecated, renamed: "segmentedPicker(id:tabs:selection:)")
-    public static func tabs(id: String, tabs: [Tab], selection: String?) -> Self {
-        segmentedPicker(id: id, tabs: tabs, selection: selection)
-    }
     /// A passive, textual percentage. Values are clamped to 0...1; non-finite values display 0%.
     public static func progress(_ value: Double) -> Self {
         let fraction = value.isFinite ? min(1, max(0, value)) : 0
@@ -245,10 +241,6 @@ public struct Element {
         container.layerPresentation = presentation
         return .container(container)
     }
-    public static func custom(_ widget: any CustomWidget) -> Self {
-        .surface(LegacyWidgetSurface(widget: widget), id: widget.id, focusable: widget.isFocusable,
-                 identityType: type(of: widget), receivesUnaddressedInput: true)
-    }
     /// Hosts ordinary children using a custom measurement and placement strategy.
     public static func layout(_ strategy: any ElementLayout, children: [Self]) -> Self {
         .container(.init(layout: .custom(strategy), children: children))
@@ -287,12 +279,11 @@ public struct Element {
 
     package static func surface(
         _ surface: some RetainedSurface, id: String? = nil, focusable: Bool = false, scrollable: Bool = false,
-        retainsState: Bool = false, stateVariant: AnyHashable? = nil, identityType: Any.Type? = nil,
-        receivesUnaddressedInput: Bool = false,
+        retainsState: Bool = false, stateVariant: AnyHashable? = nil,
     ) -> Self {
-        var element = Self(kind: .surface(SurfaceElement(content: SurfaceImplementation(surface, identityType: identityType), id: id,
+        var element = Self(kind: .surface(SurfaceElement(content: SurfaceImplementation(surface), id: id,
                                                          scrollable: scrollable, retainsState: retainsState || scrollable,
-                                                         stateVariant: stateVariant, receivesUnaddressedInput: receivesUnaddressedInput)))
+                                                         stateVariant: stateVariant)))
         element.allowsFocus = focusable
         return element
     }

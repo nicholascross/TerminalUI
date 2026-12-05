@@ -68,7 +68,7 @@ struct TargetedRepaintTests {
         let root = Element.panel(title: "Workspace", content: .row([
             .scrollView(id: "scroll", content: .paragraph("界 first\nsecond\nthird\nfourth\nlast"))
                 .width(.fixed(12)),
-            .custom(RepaintWidget(probe: probe)).width(.fill()),
+            .retainedSurface(RepaintWidget(probe: probe)).width(.fill()),
         ])).background(.blue)
         let app = RepaintApplication(root)
         let host = TerminalHost()
@@ -132,7 +132,7 @@ struct TargetedRepaintTests {
         let probe = RepaintProbe()
         let app = RepaintApplication(.column([
             .scrollView(id: "scroll", content: .paragraph("one\ntwo\nthree\nfour\nfive")).height(.fixed(2)),
-            .custom(RepaintWidget(probe: probe)),
+            .retainedSurface(RepaintWidget(probe: probe)),
         ]))
         let host = TerminalHost()
         let reference = UIEngine()
@@ -168,7 +168,7 @@ struct TargetedRepaintTests {
         let probe = RepaintProbe()
         let root = Element.column([
             .scrollView(id: "scroll", content: .paragraph("one\ntwo\nthree\nfour").id("tail")).height(.fixed(2)),
-            .custom(RepaintWidget(probe: probe)),
+            .retainedSurface(RepaintWidget(probe: probe)),
         ])
         let engine = UIEngine()
         let reference = UIEngine()
@@ -199,7 +199,7 @@ struct TargetedRepaintTests {
             .paragraph("Extra\nExtra\nExtra\nExtra"),
         ]))
         let modal = Element.container(.init(layout: .custom(InsetLayout()), children: [viewport],
-                                            modalID: "custom-modal", decoration: .init(widget: EdgeMarker()))).width(.fill())
+                                            modalID: "custom-modal", decoration: .init(background: { $0.write("~", row: 0) }))).width(.fill())
         let root = Element.row([.button("Back", id: "background").width(.fixed(8)), modal])
         let engine = UIEngine()
         let reference = UIEngine()
@@ -270,14 +270,6 @@ private struct InsetLayout: ElementLayout {
     }
 }
 
-private struct EdgeMarker: CustomWidget {
-    let id: String? = nil
-
-    func draw(in canvas: inout Canvas, context: WidgetDrawContext) {
-        canvas.write("~", x: 0, y: 0, style: context.style)
-    }
-}
-
 @MainActor
 private final class RepaintApplication: TerminalApplication {
     var root: Element
@@ -301,16 +293,16 @@ private final class RepaintProbe {
     var draws = 0
 }
 
-private struct RepaintWidget: CustomWidget {
-    let id: String? = nil
+private struct RepaintWidget: RetainedSurface, RetainedSurfacePlacement {
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
     let probe: RepaintProbe
 
-    func measure(width: Int) -> WidgetSize {
-        WidgetSize(width: width, height: 1)
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize {
+        WidgetSize(width: context.width, height: 1)
     }
 
-    func draw(in canvas: inout Canvas, focused _: Bool) {
+    func draw(in drawing: inout SurfaceDrawing) {
         probe.draws += 1
-        canvas.write("unchanged 界", x: 0, y: 0)
+        drawing.write("unchanged 界", row: 0)
     }
 }

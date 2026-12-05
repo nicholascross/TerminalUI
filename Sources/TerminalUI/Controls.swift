@@ -129,6 +129,3 @@ public struct SegmentedPicker: BuiltinView {
         }
     }
 }
-
-@available(*, deprecated, renamed: "SegmentedPicker")
-public typealias Tabs = SegmentedPicker

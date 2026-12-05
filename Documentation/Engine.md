@@ -1,6 +1,6 @@
 # Engine and custom controls
 
-Use `TerminalUIEngine` when you need raw elements, an explicit terminal host or a custom widget. For declarative applications, start with [views and state](Components.md).
+Use `TerminalUIEngine` when you need raw elements, an explicit terminal host or custom controls. For declarative applications, start with [views and state](Components.md).
 
 Call `try await host.runInTerminal("vi", arguments: [absoluteFilePath])` from an asynchronous action while `host.run` is active. The host releases the controlling terminal for the command and redraws the current screen on return. See [foreground commands](Components.md#foreground-commands) for argument and error handling.
 
@@ -58,15 +58,13 @@ func focusDidChange(_: String?) {
 }
 ```
 
-When upgrading a raw app that reads `host.focusedID` inside `view()`, add this callback so the new declaration is available for the same frame. If you construct the raw presentation adapter directly, use `RawApplicationPresentation` in place of `LegacyApplicationPresentation`.
-
 Run `swift run EngineDemo` for a complete example; its [README](../Examples/EngineDemo/README.md) describes the controls.
 
 ## IDs, input and scrolling
 
 Keep control IDs stable while they refer to the same content. The host retains focus, caret and viewport state by ID. Call `host.resetState(for:)` before reusing an ID for a different document.
 
-- `host.focus(id, in: tree)` focuses an enabled, visible control.
+- `host.focus(id, in: tree)` focuses an eligible control in the active scope. A control outside its scroll viewport can receive focus and be scrolled into view.
 - `.id("target")` identifies content for `host.keepVisible("target")`, which reveals it through enclosing scroll views.
 - Tab and back-tab traverse controls. Dialogs trap focus; Escape emits a dismissal request.
 - Editors insert newlines on Enter by default. With `.onSubmit("action")`, Enter emits that action and Shift+Enter inserts a newline when reported distinctly.
@@ -101,18 +99,31 @@ Set `MenuItem.shortcut` for a local character shortcut and `globalShortcuts` for
 
 To handle a key across overlays, match `.unhandledKey(key)` in `TerminalApplication.handle(_:)`. This action is emitted when shortcut and control routing leave the key unhandled. TerminalUI receives keys through the controlling terminal, so shortcuts depend on the terminal forwarding the key.
 
-## Custom widgets and layouts
+## Custom controls and layouts
 
-Implement [`CustomWidget`](../Sources/TerminalUICore/CustomWidget.swift) and wrap it with `Element.custom(...)`. The context-based methods provide:
+Implement [`RetainedSurface`](../Sources/TerminalUICore/RetainedSurface.swift) to define a leaf control. The protocol is provisional. A surface measures itself and returns a placement that draws into content-local cells. Use `Void` state for a passive leaf, or supply typed state for interaction such as a caret or a scroll offset.
 
-| Method | Purpose |
-| --- | --- |
-| `measure(context:)` | Return the desired size in cells. |
-| `draw(in:context:)` | Paint into the assigned clipped canvas. |
-| `respond(to:context:)` | Handle a keyboard or mouse event. |
-| `mouseTarget(at:context:)` | Return stable item IDs for matching pointer presses and releases. |
+```swift
+import TerminalUIEngine
 
-Responses are `.consumed`, `.unhandled` or `.action(...)`. Mouse coordinates are local to the widget's content canvas; contexts also supply focus, theme and assigned size.
+struct Badge: RetainedSurface, RetainedSurfacePlacement {
+    let label: String
+
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize {
+        .init(width: context.width, height: 1)
+    }
+
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
+
+    func draw(in drawing: inout SurfaceDrawing) {
+        drawing.write(label, row: 0)
+    }
+}
+
+let status = Element.retainedSurface(Badge(label: "Ready"))
+```
+
+For an interactive control, supply an `id:` and pass `focusable: true` for keyboard focus. For pointer input, expose hit-test data from the placement and return stable item IDs when matching a press to its release. In `respond`, return `nil` to leave the event unhandled, `.repaint` for a local update, or `.rebuild(action:)` when the application needs to supply a fresh declaration.
 
 For a custom layout, implement [`ElementLayout`](../Sources/TerminalUICore/ElementLayout.swift) and use `Element.layout(_:children:)`. It measures and places ordinary child elements, preserving their controls and interaction. Layout methods must be pure and must not retain the supplied subviews outside a call.
 

@@ -165,7 +165,7 @@ struct MouseHostTests {
             .row(["left", "right"].map { id in
                 .list(id: id, rows: (0 ..< 8).map { .init(id: String($0), title: "\(id) \($0)") }, selection: nil)
                     .width(.fixed(10))
-            } + [.custom(MouseProbeWidget(probe: probe)).width(.fixed(10))])
+            } + [.retainedSurface(MouseProbeWidget(probe: probe), id: "probe").width(.fixed(10))])
         }
         let size = TerminalSize(columns: 30, rows: 2)
         let initial = try #require(host.renderIfNeeded(app, size: size))
@@ -191,7 +191,7 @@ struct MouseHostTests {
         app.makeView = {
             .row([
                 .scrollView(id: "scroll", content: .paragraph("one\ntwo\nthree\nfour\nfive\nsix")).width(.fixed(10)),
-                .custom(MouseProbeWidget(probe: probe)).width(.fixed(10)),
+                .retainedSurface(MouseProbeWidget(probe: probe), id: "probe").width(.fixed(10)),
             ])
         }
         let size = TerminalSize(columns: 20, rows: 3)
@@ -205,7 +205,7 @@ struct MouseHostTests {
         #expect(app.actions.isEmpty)
     }
 
-    @Test func `mouse is opt in and custom widget receives clipped local coordinates`() throws {
+    @Test func `mouse is opt in and retained surface receives clipped local coordinates`() throws {
         let disabledHost = TerminalHost()
         let disabledApp = MouseTestApplication()
         disabledApp.makeView = { .button("Go", id: "go") }
@@ -219,7 +219,7 @@ struct MouseHostTests {
         let host = TerminalHost(configuration: .init(mouseEnabled: true))
         let probe = MouseDrawProbe()
         let app = MouseTestApplication()
-        app.makeView = { .panel(title: "Panel", content: .custom(MouseProbeWidget(probe: probe))) }
+        app.makeView = { .panel(title: "Panel", content: .retainedSurface(MouseProbeWidget(probe: probe), id: "probe")) }
         _ = try #require(host.renderIfNeeded(app, size: size))
         host.handleInput(.mouse(.init(.press, column: 4, row: 2)), application: app)
         #expect(probe.events == [.init(.press, column: 3, row: 1)])
@@ -250,22 +250,29 @@ private final class MouseDrawProbe {
     var size: WidgetSize?
 }
 
-private struct MouseProbeWidget: CustomWidget {
-    let id: String? = "probe"
+private struct MouseProbeWidget: RetainedSurface, RetainedSurfacePlacement {
     let probe: MouseDrawProbe
+    var input: String? { "probe" }
 
-    func measure(width: Int) -> WidgetSize {
-        .init(width: width, height: 2)
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize {
+        .init(width: context.width, height: 2)
     }
 
-    func draw(in canvas: inout Canvas, focused _: Bool) {
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
+
+    static func hit(at mouse: MouseEvent, input: String, context: SurfaceTargetContext) -> SurfaceHit? {
+        .init(id: input, matchesRelease: true)
+    }
+
+    func draw(in drawing: inout SurfaceDrawing) {
         probe.drawings += 1
-        canvas.write("widget", x: 0, y: 0)
+        drawing.write("widget", row: 0)
     }
 
-    func respond(to mouse: MouseEvent, context: WidgetMouseContext) -> WidgetResponse {
+    func respond(to event: TerminalEvent, context: SurfaceInput<String>, state: inout Void) -> UIEventResult? {
+        guard case let .mouse(mouse) = event else { return nil }
         probe.events.append(mouse)
         probe.size = context.size
-        return .action(.activated("custom"))
+        return .rebuild(action: .activated("custom"))
     }
 }

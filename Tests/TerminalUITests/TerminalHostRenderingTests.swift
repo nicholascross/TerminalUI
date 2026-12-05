@@ -12,7 +12,7 @@ struct TerminalHostRenderingTests {
         let host = TerminalHost(engine: engine)
         let probe = HostWidgetProbe()
         let root = Element.scrollView(id: "scroll", content: .column([
-            .custom(HostMeasuredWidget(probe: probe)),
+            .retainedSurface(HostMeasuredWidget(probe: probe), id: "widget", focusable: true),
             .paragraph("one\ntwo\nthree\nfour\nfive"),
         ]))
         let app = HostTestApplication { root }
@@ -146,13 +146,13 @@ struct TerminalHostRenderingTests {
         #expect(app.viewCalls == 1)
     }
 
-    @Test(arguments: [WidgetResponse.consumed, .unhandled, .action(.activated("widget"))])
-    func `custom widget input rebuilds live state and measurements`(_ response: WidgetResponse) throws {
+    @Test(arguments: [UIEventResult?.some(.rebuild(action: nil)), nil, .rebuild(action: .activated("widget"))])
+    func `surface input can rebuild declarations and measurements`(_ response: UIEventResult?) throws {
         let host = TerminalHost()
         let probe = HostWidgetProbe()
         let app = HostTestApplication {
             .column([
-                .custom(HostMeasuredWidget(probe: probe, response: response)),
+                .retainedSurface(HostMeasuredWidget(probe: probe, response: response), id: "widget", focusable: true),
                 .text("tail"),
             ])
         }
@@ -164,10 +164,10 @@ struct TerminalHostRenderingTests {
         #expect(probe.height == 3)
         #expect(probe.measurements > measurements)
         #expect(app.viewCalls == 2)
-        switch response {
-        case .consumed: #expect(app.actions.isEmpty)
-        case .unhandled: #expect(app.actions == [.unhandledKey(.down)])
-        case .action(let action): #expect(app.actions == [action])
+        if let response {
+            #expect(app.actions == response.action.map { [$0] } ?? [])
+        } else {
+            #expect(app.actions == [.unhandledKey(.down)])
         }
     }
 }
@@ -200,22 +200,23 @@ private final class HostWidgetProbe {
     var measurements = 0
 }
 
-private struct HostMeasuredWidget: CustomWidget {
-    let id: String? = "widget"
-    let isFocusable = true
+private struct HostMeasuredWidget: RetainedSurface, RetainedSurfacePlacement {
     let probe: HostWidgetProbe
-    var response: WidgetResponse = .consumed
+    var response: UIEventResult? = .rebuild(action: nil)
 
-    func measure(width: Int) -> WidgetSize {
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize {
         probe.measurements += 1
-        return WidgetSize(width: width, height: probe.height)
+        return WidgetSize(width: context.width, height: probe.height)
     }
 
-    func draw(in canvas: inout Canvas, focused: Bool) {
-        canvas.write("widget", x: 0, y: 0)
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
+
+    func draw(in drawing: inout SurfaceDrawing) {
+        drawing.write("widget", row: 0)
     }
 
-    func respond(to key: KeyEvent, theme: Theme) -> WidgetResponse {
+    func respond(to event: TerminalEvent, context: SurfaceInput<Void>, state: inout Void) -> UIEventResult? {
+        guard case .key = event else { return nil }
         probe.height = 3
         return response
     }

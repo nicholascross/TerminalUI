@@ -19,8 +19,4 @@ public struct ContainerDecoration {
         self.background = background
         self.foreground = foreground
     }
-
-    package init(widget: any CustomWidget) {
-        self.init(repaintAsUnit: true, background: { $0.drawLegacyWidget(widget) })
-    }
 }

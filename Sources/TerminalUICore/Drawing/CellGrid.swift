@@ -32,16 +32,10 @@ public struct CellGrid: Equatable, Sendable {
     /// Copies already sanitized cells. The caller clips both ranges and clears the destination edges.
     mutating func copyRow(
         from source: Self, row sourceRow: Int, columns: Range<Int>, to column: Int, row: Int,
-        fallbackBackground: TextStyle.Color?,
     ) {
         let sourceStart = sourceRow * source.width + columns.lowerBound
         let start = row * width + column, end = start + columns.count
         cells.replaceSubrange(start ..< end, with: source.cells[sourceStart ..< sourceStart + columns.count])
-        if let fallbackBackground {
-            for index in start ..< end where cells[index].style.background == .default {
-                cells[index].style.background = fallbackBackground
-            }
-        }
         if cells[start].width == 0 {
             cells[start].grapheme = "�"
             cells[start].width = 1

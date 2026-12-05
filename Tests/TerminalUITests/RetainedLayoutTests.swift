@@ -68,7 +68,7 @@ struct RetainedLayoutTests {
 
     @Test func `nested content measures custom widgets once per width and refreshes live state`() {
         let probe = MeasurementProbe()
-        let widget = Element.custom(MeasuredWidget(probe: probe))
+        let widget = Element.retainedSurface(MeasuredWidget(probe: probe))
         func view() -> Element {
             .scrollView(id: "sheet", content: .column([
                 .panel(title: "Live", content: .column([widget])),
@@ -116,12 +116,14 @@ private final class MeasurementProbe {
     var widths: [Int] = []
 }
 
-private struct MeasuredWidget: CustomWidget {
-    let id: String? = nil
+private struct MeasuredWidget: RetainedSurface, RetainedSurfacePlacement {
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
     let probe: MeasurementProbe
 
-    func measure(width: Int) -> WidgetSize {
-        probe.widths.append(width)
-        return WidgetSize(width: width, height: probe.height)
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize {
+        probe.widths.append(context.width)
+        return WidgetSize(width: context.width, height: probe.height)
     }
+
+    func draw(in drawing: inout SurfaceDrawing) {}
 }

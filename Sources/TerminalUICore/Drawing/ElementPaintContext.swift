@@ -44,15 +44,4 @@ package struct ElementPaintContext {
         canvas.write(text, x: originX + column, y: originY + row,
                      style: style ?? resolved(element.textRole), clipWidth: contentWidth - column, selection: selection)
     }
-
-    /// Composites a widget with local drawing coordinates and the content's inherited background.
-    package func draw(_ widget: any CustomWidget, in canvas: inout Canvas, focused: Bool? = nil) {
-        var surface = Canvas(width: contentWidth, height: contentHeight)
-        let background = resolved(.normal)
-        surface.fill(x: 0, y: 0, width: surface.width, height: surface.height, style: background)
-        let context = WidgetDrawContext(size: content.size, focused: focused ?? (widget.id != nil && widget.id == focusedID),
-                                        theme: theme, style: resolved(element.textRole), enabled: active)
-        widget.draw(in: &surface, context: context)
-        canvas.composite(surface, x: originX, y: originY, fallbackBackground: background.background)
-    }
 }

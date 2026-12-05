@@ -13,7 +13,6 @@ public typealias Cell = TerminalUICore.Cell
 public typealias CellGrid = TerminalUICore.CellGrid
 public typealias CellWidth = TerminalUICore.CellWidth
 public typealias ColorCapability = TerminalUICore.ColorCapability
-public typealias CustomWidget = TerminalUICore.CustomWidget
 public typealias Element = TerminalUICore.Element
 public typealias Insets = TerminalUICore.Insets
 public typealias KeyEvent = TerminalUICore.KeyEvent
@@ -39,11 +38,6 @@ public typealias TextStyle = TerminalUICore.TextStyle
 public typealias Theme = TerminalUICore.Theme
 public typealias UIAction = TerminalUICore.UIAction
 public typealias UIEventResult = TerminalUICore.UIEventResult
-public typealias WidgetDrawContext = TerminalUICore.WidgetDrawContext
-public typealias WidgetEventContext = TerminalUICore.WidgetEventContext
-public typealias WidgetMeasureContext = TerminalUICore.WidgetMeasureContext
-public typealias WidgetMouseContext = TerminalUICore.WidgetMouseContext
-public typealias WidgetResponse = TerminalUICore.WidgetResponse
 public typealias WidgetSize = TerminalUICore.WidgetSize
 
 // Provisional retained surface extension contract.

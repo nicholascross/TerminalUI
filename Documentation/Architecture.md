@@ -40,7 +40,7 @@ Application code owns values such as document text and the selected record. In t
 
 A **mount** is the runtime record for one live component instance. It supplies persistent storage for that instance's `@State` and keeps track of its dependencies and event handlers. Structural positions and conditional branches give components different identities. `ForEach` uses item keys, so reordering can preserve each item's mount, while an ordinary builder loop uses positions. Changing a typed view's `.id` starts a new lifetime for that subtree. A named `.scope` gives code a way to look up a subtree and can be renamed while retaining the mount.
 
-A view can stay mounted while hidden. Removing it from the tree ends its lifetime. Its tasks receive cancellation, and an old binding to its state cannot write into a replacement instance. Widget state has a separate lifetime. A raw control that reuses the same state key can inherit transient state even when its meaning changes. The raw API provides `resetState(for:)` for that case.
+A view can stay mounted while hidden. Removing it from the tree ends its lifetime. Its tasks receive cancellation, and an old binding to its state cannot write into a replacement instance. Widget state has a separate lifetime. When its key leaves the tree, the engine can keep the state for reuse and evict it as inactive entries accumulate. A raw control that reuses the same state key can inherit transient state even when its meaning changes. The raw API provides `resetState(for:)` for that case.
 
 ### What makes a body run again
 
@@ -48,7 +48,7 @@ The component runtime tracks which state a component reads while evaluating its 
 
 A parent update can supply new inputs to its children. A child that opts into `EquatableTerminalView` can reuse its body when those inputs are equivalent. That comparison is the author's responsibility, including the sources of bindings and the behavior of callbacks. Reuse still allows outer styling and focus observers to change, and a descendant with its own pending update still gets resolved. A pending update to the child itself, an explicit root rebuild, or a modifier that must be reapplied to the body rules out this reuse.
 
-Transactions group update requests. State writes take effect immediately, while the runtime can defer resolving an already mounted tree until the outermost transaction ends. A first mount can still occur inside a transaction. A preview of an already mounted tree can show the last resolved output until the transaction ends.
+Transactions group update requests. State writes take effect immediately and persist even if the transaction throws. The runtime can defer resolving an already mounted tree until the outermost transaction ends. A first mount can still occur inside a transaction. A preview of an already mounted tree can show the last resolved output until the transaction ends.
 
 [Mounted state and reconciliation](../Sources/TerminalUIComponentRuntime/ComponentRuntime.swift) · [Tracked reads and writes](../Sources/TerminalUIComponentRuntime/StateSlot.swift) · [Component input equivalence](../Sources/TerminalUI/TerminalView.swift) · [Widget state](../Sources/TerminalUIInteraction/WidgetStateStore.swift)
 
@@ -101,7 +101,6 @@ Use `TerminalView` to build a reusable component from existing views. Its body p
 | Extension point | What it lets you define |
 | --- | --- |
 | `RetainedSurface` via `Element.retainedSurface` | A leaf control with typed transient state. It measures itself, resolves drawing and optional hit-test data for its allocation, and responds to events. The interface is provisional. |
-| `CustomWidget` via `Element.custom` | A leaf using the older local canvas and event response interface. The adapter runs it through the shared surface lifecycle and conservatively requests a rebuild for consumed input. |
 | `ElementLayout` via `Element.layout` | A container strategy that measures and places ordinary child elements. It can use `ContainerDecoration` for drawing around children and `ResizableElementLayout` for the shared one-axis resize policy. |
 
 Extension authors can provide equality keys for measurement, placement, or decorative drawing where the interface supports them. Equal keys let the engine reuse work across declaration changes. Authors must ensure the keys describe equivalent behavior and request layout invalidation when a state change affects measurement. Surface measurement and placement must leave application values unchanged. Custom layouts use their child measurement handles only during the layout call.

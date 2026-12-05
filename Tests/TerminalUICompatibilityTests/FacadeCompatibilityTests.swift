@@ -4,8 +4,8 @@ import Testing
 /// Compiles against the product facade without importing or testing implementation modules.
 struct FacadeCompatibilityTests {
     @Test func `qualified types support custom widgets input and encoding`() throws {
-        let widget: any TerminalUIEngine.CustomWidget = FacadeWidget()
-        let root: TerminalUIEngine.Element = .custom(widget).width(.fill()).height(.fixed(1))
+        let root: TerminalUIEngine.Element = .retainedSurface(FacadeWidget(), id: "probe", focusable: true)
+            .width(.fill()).height(.fixed(1))
         let engine = TerminalUIEngine.UIEngine()
         #expect(engine.focus("probe", in: root))
         let grid: TerminalUIEngine.CellGrid = engine.renderGrid(root, width: 8, height: 1)
@@ -35,20 +35,20 @@ struct FacadeCompatibilityTests {
     }
 }
 
-private struct FacadeWidget: TerminalUIEngine.CustomWidget {
-    let id: String? = "probe"
-    let isFocusable = true
-
-    func measure(context: TerminalUIEngine.WidgetMeasureContext) -> TerminalUIEngine.WidgetSize {
+private struct FacadeWidget: TerminalUIEngine.RetainedSurface, TerminalUIEngine.RetainedSurfacePlacement {
+    func measure(_ context: TerminalUIEngine.SurfaceMeasurement, state: Void) -> TerminalUIEngine.WidgetSize {
         .init(width: min(5, context.width), height: 1)
     }
 
-    func draw(in canvas: inout TerminalUIEngine.Canvas, context: TerminalUIEngine.WidgetDrawContext) {
-        canvas.write("probe", x: 0, y: 0, style: context.style)
+    func place(in context: TerminalUIEngine.SurfaceAllocation, state: inout Void) -> Self { self }
+
+    func draw(in drawing: inout TerminalUIEngine.SurfaceDrawing) {
+        drawing.write("probe", row: 0)
     }
 
-    func respond(to key: TerminalUIEngine.KeyEvent, context _: TerminalUIEngine.WidgetEventContext) -> TerminalUIEngine.WidgetResponse {
-        key == .enter ? .action(.activated("probe")) : .unhandled
+    func respond(to event: TerminalUIEngine.TerminalEvent, context: TerminalUIEngine.SurfaceInput<Void>,
+                 state: inout Void) -> TerminalUIEngine.UIEventResult? {
+        event == .key(.enter) ? .rebuild(action: .activated("probe")) : nil
     }
 }
 

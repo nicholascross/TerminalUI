@@ -130,7 +130,7 @@ private struct RetainedDocument: EquatableTerminalView {
             Button("Doc \(caption)").focusTarget(TestPane.doc).onActivate { probe.actionCaptures.append(caption) }
             ScrollView(id: "document") {
                 Column {
-                    EngineContent(.custom(PaintMarker(work: probe.paint)))
+                    EngineContent(.retainedSurface(PaintMarker(work: probe.paint)))
                     for index in 0..<1_000 { TerminalUI.Text("Row \(index)") }
                 }
             }
@@ -152,9 +152,9 @@ private struct Counter: TerminalView {
 
 private final class PaintWork { var draws = 0 }
 
-private struct PaintMarker: CustomWidget {
+private struct PaintMarker: RetainedSurface, RetainedSurfacePlacement {
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
     let work: PaintWork
-    let id: String? = nil
-    func measure(width: Int) -> WidgetSize { WidgetSize(width: 1, height: 1) }
-    func draw(in canvas: inout Canvas, context: WidgetDrawContext) { work.draws += 1 }
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize { WidgetSize(width: 1, height: 1) }
+    func draw(in drawing: inout SurfaceDrawing) { work.draws += 1 }
 }

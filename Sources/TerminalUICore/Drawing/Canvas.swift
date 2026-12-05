@@ -60,7 +60,7 @@ public struct Canvas {
     }
 
     /// Composites the visible rows of a surface, including cell metadata.
-    package mutating func composite(_ source: Self, x: Int, y: Int, fallbackBackground: TextStyle.Color? = nil) {
+    package mutating func composite(_ source: Self, x: Int, y: Int) {
         let columns = (x ..< x + source.grid.width).clamped(to: 0 ..< width)
         guard !columns.isEmpty else { return }
         let sourceColumns = (columns.lowerBound - x) ..< (columns.upperBound - x)
@@ -68,8 +68,7 @@ public struct Canvas {
             let destination = y + row - rowOffset
             eraseFootprint(x: columns.lowerBound, y: destination)
             eraseFootprint(x: columns.upperBound - 1, y: destination)
-            grid.copyRow(from: source.grid, row: row, columns: sourceColumns, to: columns.lowerBound, row: destination,
-                         fallbackBackground: fallbackBackground)
+            grid.copyRow(from: source.grid, row: row, columns: sourceColumns, to: columns.lowerBound, row: destination)
             eraseStrokes(columns, row: destination)
             eraseSelection(columns, row: destination)
             if let selection = source.selectableCells[row] {

@@ -104,7 +104,7 @@ final class FramePointerScene: PointerScene {
 
     private func isControl(_ element: Element) -> Bool {
         switch element.kind {
-        case let .surface(surface): surface.acceptsPointerInput
+        case let .surface(surface): surface.id != nil
         case let .container(container): container.viewport != nil || container.focusesDescendantOnPress || container.modalID != nil
         default: false
         }
@@ -120,12 +120,12 @@ final class FramePointerScene: PointerScene {
     private func recipient(for node: LayoutNode, mouse: MouseEvent, focusedID: String?, theme: Theme,
                            modal: String?, pressPath: ArraySlice<LayoutNode>? = nil) -> PointerRecipient? {
         guard let geometry = node.mouse, geometry.enabled,
-              case let .surface(surface) = node.element.kind, surface.acceptsPointerInput else { return nil }
+              case let .surface(surface) = node.element.kind, let id = surface.id else { return nil }
         let local = mouse.translated(column: geometry.bounds.column, row: geometry.bounds.row)
         let hit = geometry.surface?.hit(at: local, context: .init(size: geometry.bounds.size,
-            focused: focusedID != nil && focusedID == surface.id, theme: theme))
+            focused: focusedID == id, theme: theme))
         let match: PointerMatch?
-        if let hit, hit.matchesRelease, surface.id != nil {
+        if let hit, hit.matchesRelease {
             let occurrence = node.pointerOccurrence()
             let isLive: (() -> Bool)? = pressPath.map { path in
                 { [weak renderer] in

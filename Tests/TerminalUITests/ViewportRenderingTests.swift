@@ -91,7 +91,7 @@ struct ViewportRenderingTests {
         let probe = RevealProbe()
         let target = Element.button("target", id: "target").padding(.init(top: 1, leading: 2))
         let inner = Element.scrollView(id: "inner", content: .layout(RevealLayout(probe: probe), children: [
-            .custom(RevealWidget(probe: probe)), target,
+            .retainedSurface(RevealWidget(probe: probe)), target,
         ]), showsScrollbar: true).height(.fixed(3))
         let view = Element.scrollView(id: "outer", content: .column([
             .paragraph("a\nb\nc\nd\ne"), inner, .text("tail"),
@@ -162,12 +162,14 @@ private struct RevealLayout: ElementLayout {
     }
 }
 
-private struct RevealWidget: CustomWidget {
+private struct RevealWidget: RetainedSurface, RetainedSurfacePlacement {
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
     let probe: RevealProbe
-    var id: String? { nil }
 
-    func draw(in canvas: inout Canvas, context: WidgetDrawContext) {
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize { .init(width: 0, height: 0) }
+
+    func draw(in drawing: inout SurfaceDrawing) {
         probe.draws += 1
-        canvas.write("probe", x: 0, y: 0)
+        drawing.write("probe", row: 0)
     }
 }

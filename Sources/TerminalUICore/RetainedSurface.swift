@@ -232,10 +232,6 @@ public struct SurfaceDrawing: ~Copyable {
         body(&drawing)
         canvas = drawing.canvas
     }
-
-    mutating func drawLegacyWidget(_ widget: any CustomWidget) {
-        context.draw(widget, in: &canvas, focused: focused)
-    }
 }
 
 extension Element {
@@ -270,9 +266,9 @@ package struct SurfaceImplementation {
     private let declaration: any RetainedSurface
     let type: ObjectIdentifier
 
-    init<Surface: RetainedSurface>(_ content: Surface, identityType: Any.Type? = nil) {
+    init<Surface: RetainedSurface>(_ content: Surface) {
         declaration = content
-        type = ObjectIdentifier(identityType ?? Surface.self)
+        type = ObjectIdentifier(Surface.self)
     }
 
     func value<T>(as type: T.Type) -> T? { declaration as? T }

@@ -89,13 +89,12 @@ let package = Package(name: "ExternalConsumers", dependencies: [
         original = core / name
         (composition_target / original.name).write_text('import TerminalUIEngine\n' + original.read_text())
     (package / 'Sources/EngineConsumer/Main.swift').write_text('''import TerminalUIEngine
-struct Widget: TerminalUIEngine.CustomWidget {
-    var id: String? { "widget" }
-    var isFocusable: Bool { true }
-    func measure(context: WidgetMeasureContext) -> WidgetSize { .init(width: 6, height: 1) }
-    func draw(in canvas: inout Canvas, context: WidgetDrawContext) { canvas.write("engine", x: 0, y: 0, style: context.style) }
-    func respond(to key: KeyEvent, context: WidgetEventContext) -> WidgetResponse {
-        key == .enter ? .action(.activated("widget")) : .unhandled
+struct Widget: RetainedSurface, RetainedSurfacePlacement {
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize { .init(width: 6, height: 1) }
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
+    func draw(in drawing: inout SurfaceDrawing) { drawing.write("engine", row: 0) }
+    func respond(to event: TerminalEvent, context: SurfaceInput<Void>, state: inout Void) -> UIEventResult? {
+        event == .key(.enter) ? .rebuild(action: .activated("widget")) : nil
     }
 }
 struct OneChild: ElementLayout {
@@ -106,13 +105,13 @@ struct OneChild: ElementLayout {
         [.init(index: 0, x: 1, y: 0, size: subviews[0].sizeThatFits(.init(width: size.width)))]
     }
 }
-@MainActor final class Legacy: TerminalUIEngine.TerminalApplication {
-    func view() -> TerminalUIEngine.Element { .layout(OneChild(), children: [.custom(Widget())]) }
+@MainActor final class RawApp: TerminalUIEngine.TerminalApplication {
+    func view() -> TerminalUIEngine.Element { .layout(OneChild(), children: [.retainedSurface(Widget(), id: "widget", focusable: true)]) }
     func handle(_ action: UIAction) {}
 }
 @main struct Main {
     @MainActor static func main() {
-        let app = Legacy()
+        let app = RawApp()
         let source = RawApplicationPresentation(app)
         precondition(TerminalHost().preview(source)[0].hasPrefix(" engine"))
         let engine = UIEngine()
@@ -209,13 +208,13 @@ import TerminalUIChroma
         assert result.returncode == exit_code, (args, result.stdout, result.stderr)
         assert 'Usage:' in result.stdout + result.stderr or 'USAGE:' in result.stdout + result.stderr
     print('Argument-aware external application: generated initializer, typed preview and help/errors before root construction passed')
-    print('External SwiftPM consumers: opaque and typed bodies, generics, private macros, engine/custom widget, both bridges and Chroma passed')
+    print('External SwiftPM consumers: opaque and typed bodies, generics, private macros, engine/retained surface, both bridges and Chroma passed')
 
     compiler = ['swiftc', '-typecheck', '-swift-version', '6', '-parse-as-library', '-module-name', 'BoundaryConsumer',
                 '-I', str(bin_path / 'Modules'), '-module-cache-path', str(bin_path / 'ModuleCache'),
                 '-Xcc', '-fmodule-map-file=' + str(bin_path / 'CTerminalSupport.build/module.modulemap')]
     excluded = ['Element', 'UIEngine', 'TerminalHost', 'InputDecoder', 'FrameEncoder', 'Canvas', 'CellGrid',
-                'CustomWidget', 'WidgetMeasureContext', 'WidgetDrawContext', 'TerminalPresentationSource', 'PresentationServices']
+                'RetainedSurface', 'SurfaceMeasurement', 'SurfaceDrawing', 'TerminalPresentationSource', 'PresentationServices']
     checks = [(name, f'let value: {name}? = nil', f"cannot find type '{name}'") for name in excluded]
     checks += [
         ('removed-component', '@MainActor func check() { _ = Component(Text("x"), key: "x") }', "cannot find 'Component' in scope"),

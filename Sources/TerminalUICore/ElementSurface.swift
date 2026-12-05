@@ -5,8 +5,6 @@ package struct SurfaceElement {
     package let scrollable: Bool
     package let retainsState: Bool
     package let stateVariant: AnyHashable?
-    let receivesUnaddressedInput: Bool
-    package var acceptsPointerInput: Bool { id != nil || receivesUnaddressedInput }
     package var actionIDs: [String: String] = [:]
 
     package var identity: WidgetStateKey? {
@@ -131,7 +129,7 @@ package struct SurfaceEventContext {
     func scroll(to offset: Int) { effects.requestedOffset = max(0, offset) }
 }
 
-/// Synchronous effects collected separately from the legacy action/repaint response.
+/// Synchronous effects collected separately from the event response.
 package final class SurfaceInputEffects {
     package private(set) var capture: SurfaceCapture?
     package private(set) var needsLayout = false

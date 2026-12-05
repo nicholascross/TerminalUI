@@ -74,9 +74,9 @@ struct ComponentBehaviorTests {
         #expect(engine.handle(.paste("a\r\nb"), in: field) == .textChanged("f", "a b"))
     }
 
-    @Test func customWidgetCanConsumeWithoutAction() {
+    @Test func retainedSurfaceCanConsumeWithoutAction() {
         let engine = UIEngine()
-        let view = Element.custom(ConsumingWidget())
+        let view = Element.retainedSurface(ConsumingWidget(), id: "consumer", focusable: true)
         #expect(engine.handle(.left, in: view) == nil)
         #expect(engine.handle(.right, in: view) == .unhandledKey(.right))
     }
@@ -128,30 +128,32 @@ struct ComponentBehaviorTests {
         #expect(engine.handle(.backspace, in: root) == .textChanged("editor", "abc\nde"))
     }
 
-    @Test func customWidgetParticipatesInFocusAndDrawing() {
+    @Test func retainedSurfaceParticipatesInFocusAndDrawing() {
         let engine = UIEngine()
-        let root = Element.custom(TestWidget())
+        let root = Element.retainedSurface(TestWidget(), id: "custom", focusable: true)
         #expect(engine.render(root, width: 10, height: 1)[0].hasPrefix("focused"))
         #expect(engine.handle(.enter, in: root) == .activated("custom"))
     }
 }
 
-private struct ConsumingWidget: CustomWidget {
-    let id: String? = "consumer"
-    let isFocusable = true
-    func measure(width: Int) -> WidgetSize { .init(width: 1, height: 1) }
-    func draw(in canvas: inout Canvas, focused: Bool) {}
-    func respond(to key: KeyEvent, theme: Theme) -> WidgetResponse {
-        key == .left ? .consumed : .unhandled
+private struct ConsumingWidget: RetainedSurface, RetainedSurfacePlacement {
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize { .init(width: 1, height: 1) }
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
+    func draw(in drawing: inout SurfaceDrawing) {}
+
+    func respond(to event: TerminalEvent, context: SurfaceInput<Void>, state: inout Void) -> UIEventResult? {
+        event == .key(.left) ? .repaint : nil
     }
 }
 
-private struct TestWidget: CustomWidget {
-    let id: String? = "custom"
-    let isFocusable = true
-    func measure(width: Int) -> WidgetSize { .init(width: 7, height: 1) }
-    func draw(in canvas: inout Canvas, focused: Bool) { canvas.write(focused ? "focused" : "idle", x: 0, y: 0) }
-    func handle(_ key: KeyEvent) -> UIAction? { key == .enter ? .activated("custom") : nil }
+private struct TestWidget: RetainedSurface, RetainedSurfacePlacement {
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize { .init(width: 7, height: 1) }
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
+    func draw(in drawing: inout SurfaceDrawing) { drawing.write(drawing.focused ? "focused" : "idle", row: 0) }
+
+    func respond(to event: TerminalEvent, context: SurfaceInput<Void>, state: inout Void) -> UIEventResult? {
+        event == .key(.enter) ? .rebuild(action: .activated("custom")) : nil
+    }
 }
 
 extension ComponentBehaviorTests {
@@ -320,23 +322,23 @@ extension ComponentBehaviorTests {
         #expect(engine.render(root, width: 6, height: 2) == ["two   ", "three "])
     }
 
-    @Test func contextualCustomWidgetReceivesProposalAndInput() {
+    @Test func retainedSurfaceReceivesAllocationAndInput() {
         let engine = UIEngine()
-        let view = Element.custom(ContextWidget())
+        let view = Element.retainedSurface(ContextWidget(), id: "context", focusable: true)
         #expect(engine.render(view, width: 4, height: 1) == ["4   "])
         #expect(engine.handle(.enter, in: view) == .activated("context"))
     }
 }
 
-private struct ContextWidget: CustomWidget {
-    let id: String? = "context"
-    let isFocusable = true
-    func measure(context: WidgetMeasureContext) -> WidgetSize { .init(width: context.width, height: 1) }
-    func draw(in canvas: inout Canvas, context: WidgetDrawContext) {
-        canvas.write("\(context.size.width)", x: 0, y: 0, style: context.theme.normal)
+private struct ContextWidget: RetainedSurface, RetainedSurfacePlacement {
+    func measure(_ context: SurfaceMeasurement, state: Void) -> WidgetSize { .init(width: context.width, height: 1) }
+    func place(in context: SurfaceAllocation, state: inout Void) -> Self { self }
+    func draw(in drawing: inout SurfaceDrawing) {
+        drawing.write("\(drawing.size.width)", row: 0, style: drawing.theme.normal)
     }
-    func respond(to key: KeyEvent, context: WidgetEventContext) -> WidgetResponse {
-        key == .enter && context.focused ? .action(.activated("context")) : .unhandled
+
+    func respond(to event: TerminalEvent, context: SurfaceInput<Void>, state: inout Void) -> UIEventResult? {
+        event == .key(.enter) && context.focused ? .rebuild(action: .activated("context")) : nil
     }
 }
 

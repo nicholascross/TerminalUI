@@ -7,7 +7,7 @@ Start with the [package README](../README.md) for a complete application and a q
 | [Layout and sizing](Layout.md) | Containers, spacing, flexible panes and responsive arrangements. |
 | [Views, state and focus](Components.md) | Reusable views, bindings, callbacks, menus and navigation. |
 | [Command-line arguments](Arguments.md) | Typed options and shared terminal settings. |
-| [Engine and custom controls](Engine.md) | Raw elements, custom widgets and integration with declarative views. |
+| [Engine and custom controls](Engine.md) | Raw elements, custom controls and integration with declarative views. |
 | [Architecture](Architecture.md) | How the two APIs share an engine and how state, layout, input, and terminal output fit together. |
 | [Development guide](Development.md) | Building and testing TerminalUI from a checkout. |
 
