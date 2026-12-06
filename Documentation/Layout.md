@@ -62,6 +62,9 @@ Most views need no explicit dimensions.
 | Text, paragraph, button | Content | Content |
 | Text field, editor | Flexible | Content |
 | List, table, scroll view, image preview | Flexible | Flexible |
+| Chart, bar chart builder, line chart | Flexible | Content, including the plot, axes and legend |
+| Single-series bar chart shorthand | Flexible | One row per horizontal entry or ten rows for a vertical plot with labels and values, plus a row for the optional legend |
+| Sparkline | Content | One row |
 | Panel, dialog | Child size plus borders and padding | Child size plus borders and padding |
 | Menu bar, segmented picker, status bar, divider | Flexible | One row |
 

@@ -69,6 +69,7 @@ State assignments are synchronous; rendering updates are scheduled automatically
 | `Text`, `Paragraph` | Single-line labels and wrapped text. |
 | `TextField`, `TextEditor` | Single-line and multiline input. |
 | `List`, `Table` | Selectable rows, with optional submission actions. |
+| `BarChart`, `LineChart`, `Chart`, `Sparkline` | Compare values, plot trends and show compact histories. |
 | `MultiSelectList` | Checkable rows arranged vertically or horizontally. |
 | `SegmentedPicker`, `MenuBar` | Persistent choices and pane navigation. |
 | `Menu`, `Dialog` | Searchable commands and modal content. |
@@ -90,6 +91,59 @@ Button("Refresh", focusable: false)
 ```
 
 `List` and `Table` manage selection locally when you omit `selection:`. Pass a binding when another view needs the selected value. `initialSelection:` seeds local selection when the control first appears.
+
+### Charts
+
+Use the `BarChart` builder to compare categories. Categories appear in the order they first occur across the series. Each named series gets a glyph and colour, and the legend repeats both. Use `.legend(.hidden)` to hide the legend.
+
+```swift
+BarChart(orientation: .horizontal, arrangement: .grouped) {
+    BarSeries("Before", comparisons, category: \.platform, value: \.before)
+    BarSeries("After", comparisons, category: \.platform, value: \.after)
+}
+.xAxis(label: "Build time (s)")
+```
+
+Grouped bars put the series side by side within each category. `.stacked` adds series values, with positive and negative stacks extending in opposite directions from zero. `.normalized` shows the share of the nonnegative total in each category on a 0–100% scale. Missing values leave gaps in grouped bars. If a series repeats a category, its last value supplies the bar. Use `.vertical` to display categories along the bottom.
+
+Use `LineChart` for trends or `Chart` to draw several plots on shared axes. The example plots build times and their rolling average against the same build numbers. A reference rule is positioned against the same scale.
+
+```swift
+Chart {
+    BarPlot {
+        BarSeries("Build time", builds, x: \.number, y: \.seconds)
+    }
+    LinePlot {
+        LineSeries("Rolling average", builds, x: \.number, y: \.average)
+    }
+    Rule(y: 30, label: "Target")
+}
+.xAxis(label: "Build number")
+.yAxis(domain: 0 ... 40, ticks: .every(10), label: "Seconds")
+.height(.fixed(12))
+```
+
+The horizontal axis accepts category strings, numbers or `Date` values. Plots in a chart share that coordinate type. Lines use Braille strokes to show slopes within terminal cells, with spaced sample markers matching the legend. Samples connect in input order, and a non-finite value breaks the stroke. Combine lines with vertical bars that use the same units. For dates, automatic tick labels use UTC and explicit intervals use seconds.
+
+The chart infers its axis ranges, chooses labels that fit the available cells and clips marks at explicit domain bounds. Set a fixed domain to compare successive updates at the same scale. `.every(...)` requests a numeric tick interval, and `.hidden` hides the ticks on that axis. The draw area grows with its allocation. Give the chart a fixed height or use `.height(.fill())` to let it use the remaining rows in a column.
+
+Use `Sparkline(builds.map(\.seconds))` to display a trend in a single row, without axes or a legend. It samples across the input when the series is wider than the available columns.
+
+#### Single-series bar shorthand
+
+Pass entries directly to `BarChart` for a compact view with the exact value beside each horizontal bar or beneath each vertical bar. The optional legend names the series or displays its units.
+
+```swift
+BarChart([
+    .init("Linux", value: -4),
+    .init("macOS", value: 2.5),
+    .init("Windows", value: 8),
+], axis: .vertical, legend: "Build time change (s)")
+```
+
+The default `.horizontal` orientation uses one row per entry. With `axis: .vertical`, each entry has a column with its label and value below the plot. Both orientations scale to the finite values and zero. Non-finite values appear as a dash. Apply `.role(...)` to style the bars and the legend swatch together.
+
+The chart uses the width offered by its parent and truncates labels to fit. Use a `ScrollView` for long horizontal charts. A vertical chart uses an ellipsis at the right edge when some categories cannot fit. Use `.height(...)` to give a vertical chart more or fewer rows. With too few rows for the plot, it shows the labels and values as space permits.
 
 ### Image previews
 

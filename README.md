@@ -6,6 +6,7 @@ TerminalUI is a Swift framework for building interactive terminal applications s
 
 - Build resizable sidebars, tabbed panels and scrolling detail panes.
 - Edit text and browse lists and tables with the keyboard or optional mouse input.
+- Compare categories and track trends with [bar charts, line charts and sparklines](Documentation/Components.md#charts).
 - Add searchable command menus, dialogs and notification banners. Style the screen with built-in themes.
 
 ## Getting started

@@ -57,6 +57,9 @@ public func Spacer() -> Element { .spacer() }
 public func Divider() -> Element { .divider().layoutSizing(width: .flexible(), height: .fixed(1)) }
 public func StatusBar(_ value: String) -> Element { .statusBar(value).layoutSizing(width: .flexible(), height: .fixed(1)) }
 public func Progress(_ value: Double) -> Element { .progress(value) }
+public func BarChart(_ entries: [BarChartEntry], axis: StackLayout.Axis = .horizontal, legend: String? = nil) -> Element {
+    .barChart(entries, axis: axis, legend: legend)
+}
 public func SegmentedPicker(id: String, tabs: [Tab], selection: String?) -> Element {
     .segmentedPicker(id: id, tabs: tabs, selection: selection).layoutSizing(width: .flexible(), height: .fixed(1))
 }
@@ -72,4 +75,32 @@ public func Menu(
     selection: String?, notice: String? = nil
 ) -> Element {
     .menu(id: id, title: title, items: items, query: query, selection: selection, notice: notice)
+}
+
+public func Chart(
+    xAxis: ChartAxis = .init(), yAxis: ChartAxis = .init(), legend: ChartLegend = .automatic,
+    @ChartContentBuilder content: () -> [ChartContent],
+) -> Element {
+    .chart(xAxis: xAxis, yAxis: yAxis, legend: legend, content: content)
+}
+
+public func BarChart(
+    orientation: StackLayout.Axis = .horizontal, arrangement: BarArrangement = .grouped,
+    xAxis: ChartAxis = .init(), yAxis: ChartAxis = .init(), legend: ChartLegend = .automatic,
+    @ChartSeriesBuilder<BarSeries> content: () -> [BarSeries],
+) -> Element {
+    Chart(xAxis: xAxis, yAxis: yAxis, legend: legend) {
+        BarPlot(orientation: orientation, arrangement: arrangement, content: content)
+    }
+}
+
+public func LineChart(
+    xAxis: ChartAxis = .init(), yAxis: ChartAxis = .init(), legend: ChartLegend = .automatic,
+    @ChartSeriesBuilder<LineSeries> content: () -> [LineSeries],
+) -> Element {
+    Chart(xAxis: xAxis, yAxis: yAxis, legend: legend) { LinePlot(content: content) }
+}
+
+public func Sparkline<Values: Sequence>(_ values: Values) -> Element where Values.Element: ChartNumber {
+    .sparkline(values)
 }

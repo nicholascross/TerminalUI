@@ -62,6 +62,8 @@ The renderer keeps a canvas and can redraw part of it when the rest is still val
 
 These responsibilities share data. Layout can read widget state when measuring a surface. Rendering uses the retained layout nodes to keep drawing and the geometry used for hit testing aligned.
 
+A composed chart is a passive surface. Its declarations supply plots, series and reference rules. The surface resolves one scale per axis, reserves cells for labels and the legend, and projects each plot into the same area. Legend swatches use the glyph and role assigned to the plotted series. Chart state belongs to the application, so changing the domain or any series supplies a fresh declaration.
+
 [Sizing and placement](Layout.md) · [Retained layout nodes](../Sources/TerminalUILayoutEngine/LayoutNode.swift) · [Engine wiring](../Sources/TerminalUIRendering/UIEngine.swift) · [Frame composition](../Sources/TerminalUIRendering/FrameRenderer.swift)
 
 ## Input, focus, and visibility

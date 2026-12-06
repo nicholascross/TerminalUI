@@ -3,6 +3,22 @@ public import TerminalUICore
 public import TerminalUIRuntime
 
 public typealias Alignment = TerminalUICore.Alignment
+public typealias BarChartEntry = TerminalUICore.BarChartEntry
+public typealias BarArrangement = TerminalUICore.BarArrangement
+public typealias BarPlot = TerminalUICore.BarPlot
+public typealias BarSeries = TerminalUICore.BarSeries
+public typealias ChartAxis = TerminalUICore.ChartAxis
+public typealias ChartContent = TerminalUICore.ChartContent
+public typealias ChartContentBuilder = TerminalUICore.ChartContentBuilder
+public typealias ChartLegend = TerminalUICore.ChartLegend
+public typealias ChartNumber = TerminalUICore.ChartNumber
+public typealias ChartPlottable = TerminalUICore.ChartPlottable
+public typealias ChartTicks = TerminalUICore.ChartTicks
+public typealias ChartValue = TerminalUICore.ChartValue
+public typealias LinePlot = TerminalUICore.LinePlot
+public typealias LineSeries = TerminalUICore.LineSeries
+public typealias Rule = TerminalUICore.Rule
+public typealias ChartSeriesBuilder<Series> = TerminalUICore.ChartSeriesBuilder<Series>
 public typealias BorderCharacters = TerminalUICore.BorderCharacters
 public typealias ColorCapability = TerminalUICore.ColorCapability
 public typealias ImagePreviewAspectRatio = TerminalUICore.ImagePreviewAspectRatio

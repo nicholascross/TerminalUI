@@ -78,6 +78,8 @@ Pass `showsScrollbar: true` to `.scrollView` or `ScrollView` to reserve a traili
 
 Tables use `TableColumn` and `TableRow`. Columns accept fixed widths, weighted fill or content width based on the header. Pass `bordered: true` for an outline and separators. Row IDs must be unique.
 
+Use `Chart`, the `BarChart` and `LineChart` builder factories, or `Sparkline` to add passive [charts](Components.md#charts) to a raw tree. The chart factories accept `xAxis:`, `yAxis:` and `legend:` options. Use `Element.barChart(entries, axis: .vertical, legend: "Build time change (s)")` for the single-series shorthand.
+
 ## Menus and shortcuts
 
 Raw menus use `MenuItem` values and application-owned search and selection.
