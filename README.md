@@ -97,7 +97,7 @@ Run these commands from a checkout of TerminalUI.
 | [Animation](Examples/AnimationDemo/README.md) | Compare a shared timeline with up to 480 independently scheduled tiles while testing keyboard input. | `swift run AnimationDemo` |
 | [Repository browser](Examples/RepositoryDemo/README.md) | Browse branches and commits or inspect file diffs. Requires Git on your `PATH`. | `swift run RepositoryDemo --repo .` |
 | [Highlighted scroll](Examples/HighlightedScrollDemo/README.md) | Scroll through and select text in a long, syntax-highlighted Swift document. | `swift run HighlightedScrollDemo` |
-| [Engine](Examples/EngineDemo/README.md) | Browse topics and toggle formats in linked lists built with the lower-level API. | `swift run EngineDemo` |
+| [Engine](Examples/EngineDemo/README.md) | Browse topics, toggle formats in linked lists, or select Images to see a PNG preview. | `swift run EngineDemo` |
 
 ![The layout demo's searchable command menu for switching panes](Documentation/Images/layout-commands.png)
 

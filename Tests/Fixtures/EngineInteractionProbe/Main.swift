@@ -1,3 +1,4 @@
+import Foundation
 import TerminalUIEngine
 
 /// Private PTY fixture for engine interactions that do not belong in the application examples.
@@ -84,8 +85,60 @@ final class EngineInteractionProbe: TerminalApplication {
 @main
 struct Main {
     @MainActor static func main() async throws {
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--image-probe" {
+            let host = TerminalHost()
+            let png = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+            try await host.run(ImagePreviewProbe(host: host, png: png))
+            return
+        }
         let resizeProbe = CommandLine.arguments.contains("--resize-probe")
         let host = TerminalHost(configuration: .init(colorCapability: .trueColor, mouseEnabled: true, mouseDragEnabled: resizeProbe), theme: .nord())
         try await host.run(EngineInteractionProbe(host: host, resizeProbe: resizeProbe))
+    }
+}
+
+@MainActor
+private final class ImagePreviewProbe: TerminalApplication {
+    let host: TerminalHost
+    let png: Data
+    var moved = false
+    var covered = false
+    var scrolling = false
+    var status = "Ready"
+
+    init(host: TerminalHost, png: Data) {
+        self.host = host
+        self.png = png
+    }
+
+    func view() -> Element {
+        let preview = Element.imagePreview(png: png, altText: "Image fallback",
+                                           width: moved ? 22 : 20, height: 5)
+        let content = scrolling ? Element.scrollView(id: "image-scroll", content: preview) : preview
+        let pane = Element.column([
+            .text(status),
+            .row(moved ? [.text("  ").width(.fixed(2)), content] : [content]),
+        ])
+        return pane.overlay(covered ? .dialog(id: "cover", title: "Covered", content: .text("Dialog")) : nil)
+    }
+
+    func handle(_ action: UIAction) {
+        switch action {
+        case .unhandledKey(.character("m")): moved.toggle()
+        case .unhandledKey(.character("o")): covered.toggle()
+        case .unhandledKey(.character("s")): scrolling.toggle()
+        case .unhandledKey(.character("x")):
+            Task {
+                do {
+                    try await host.runInTerminal("true")
+                    status = "Resumed"
+                } catch {
+                    status = "Launch failed"
+                }
+                host.invalidate()
+            }
+        case .unhandledKey(.controlC): host.stop()
+        default: break
+        }
     }
 }

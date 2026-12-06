@@ -86,6 +86,12 @@ class TerminalSession:
         index = 0
         while index < len(text):
             if text[index] == '\x1b':
+                if text.startswith('\x1b_', index):
+                    end = text.find('\x1b\\', index + 2)
+                    if end < 0:
+                        break
+                    index = end + 2
+                    continue
                 match = re.match(r'\x1b\[([0-9;?]*)([ -/]*)([@-~])', text[index:])
                 if match:
                     if match[3] in ('H', 'f'):

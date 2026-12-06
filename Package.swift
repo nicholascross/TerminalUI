@@ -66,7 +66,10 @@ let package = Package(
         .target(name: "LayoutDemoSupport", dependencies: ["TerminalUI"], path: "Examples/LayoutDemo/Support"),
         .executableTarget(name: "LayoutDemo", dependencies: ["LayoutDemoSupport", "TerminalUI"], path: "Examples/LayoutDemo/App"),
         .executableTarget(name: "AnimationDemo", dependencies: ["TerminalUI"], path: "Examples/AnimationDemo", exclude: ["README.md"]),
-        .executableTarget(name: "EngineDemo", dependencies: ["TerminalUIEngine"], path: "Examples/EngineDemo", exclude: ["README.md"]),
+        .executableTarget(
+            name: "EngineDemo", dependencies: ["TerminalUIEngine"], path: "Examples/EngineDemo",
+            exclude: ["README.md"], resources: [.copy("Assets/layout-commands.png")]
+        ),
         .executableTarget(
             name: "HighlightedScrollDemo",
             dependencies: ["TerminalUIChroma", "TerminalUIEngine"],

@@ -5,18 +5,22 @@ import TerminalUIEngine
 @MainActor
 final class EngineApplication: TerminalApplication {
     let host: TerminalHost
+    let screenshot: Data
     var selection = "layout"
     var note = "Edit this in-memory note."
     var selectedFormats: Set<String> = ["json"]
     let topics = [
         ListRow(id: "layout", title: "Layout"), ListRow(id: "input", title: "Input"),
-        ListRow(id: "state", title: "State"),
+        ListRow(id: "state", title: "State"), ListRow(id: "images", title: "Images"),
     ]
     let formats = [
         ListRow(id: "json", title: "JSON"), ListRow(id: "csv", title: "CSV"), ListRow(id: "html", title: "HTML"),
     ]
 
-    init(host: TerminalHost) { self.host = host }
+    init(host: TerminalHost, screenshot: Data) {
+        self.host = host
+        self.screenshot = screenshot
+    }
 
     func view() -> Element {
         .column(
@@ -32,7 +36,7 @@ final class EngineApplication: TerminalApplication {
                             SegmentedPicker(
                                 id: "topic-picker", tabs: topics.map { Tab(id: $0.id, title: $0.title) }, selection: selection,
                             ),
-                            .scrollView(id: "details", content: .paragraph(description)).height(.fill()),
+                            details,
                         ])).width(.fill()),
                     ]
                 ).height(.fill()),
@@ -48,6 +52,14 @@ final class EngineApplication: TerminalApplication {
                 .button("Quit", id: "quit"),
                 .statusBar("Tab focus · Arrows move · Space toggles formats · Ctrl-C quit"),
             ])
+    }
+
+    private var details: Element {
+        if selection == "images" {
+            return .imagePreview(png: screenshot, altText: "Screenshot of the Layout demo’s command menu",
+                                 width: 48, height: 10)
+        }
+        return .scrollView(id: "details", content: .paragraph(description)).height(.fill())
     }
 
     private var description: String {
@@ -76,7 +88,10 @@ struct EngineDemo {
     @MainActor static func main() async throws {
         let arguments = CommandLine.arguments
         let host = TerminalHost(configuration: .init(mouseEnabled: !arguments.contains("--no-mouse")), theme: .nord())
-        let app = EngineApplication(host: host)
+        guard let screenshotURL = Bundle.module.url(forResource: "layout-commands", withExtension: "png") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let app = EngineApplication(host: host, screenshot: try Data(contentsOf: screenshotURL))
         if arguments.contains("--preview") {
             for line in host.preview(RawApplicationPresentation(app)) { print(line) }
         } else {

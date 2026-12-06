@@ -5,6 +5,7 @@ public struct CellGrid: Equatable, Sendable {
     public let width: Int
     public let height: Int
     private var cells: [Cell]
+    package internal(set) var imagePlacements: [ImagePlacement] = []
 
     public init(width: Int, height: Int) {
         self.width = max(0, min(width, 4096))
@@ -27,6 +28,18 @@ public struct CellGrid: Equatable, Sendable {
     mutating func fill(_ columns: Range<Int>, row: Int, style: TextStyle) {
         let cell = Cell(grapheme: " ", width: 1, style: style)
         for column in columns { cells[row * width + column] = cell }
+    }
+
+    /// The cell frame always carries the fallback until the terminal writer selects native images.
+    package mutating func hideImageFallback(_ image: ImagePlacement) {
+        let bounds = image.bounds
+        var style = image.style
+        // Clear ink effects that can make spaces visible beneath a transparent image.
+        if style.reversed { style.background = style.foreground }
+        style = TextStyle(background: style.background)
+        for row in bounds.row ..< bounds.row + bounds.height {
+            fill(bounds.column ..< bounds.column + bounds.width, row: row, style: style)
+        }
     }
 
     /// Copies already sanitized cells. The caller clips both ranges and clears the destination edges.

@@ -1,3 +1,5 @@
+import Foundation
+
 /// Provisional authoring contract for leaves. Measurement and placement must leave application values unchanged.
 public protocol RetainedSurface {
     associatedtype State
@@ -201,6 +203,18 @@ public struct SurfaceDrawing: ~Copyable {
 
     public mutating func fill(style: TextStyle) {
         canvas.fill(x: context.originX, y: context.originY, width: size.width, height: size.height, style: style)
+    }
+
+    mutating func imagePreview(png: Data, altText: String, size preferred: WidgetSize) {
+        let bounds = MouseRect(column: context.originX, row: context.originY,
+                               width: min(size.width, preferred.width), height: min(size.height, preferred.height))
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let style = resolved(role)
+        canvas.fill(x: bounds.column, y: bounds.row, width: bounds.width, height: bounds.height, style: style)
+        write(altText, row: bounds.height / 2, style: style, width: bounds.width)
+        if png.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) {
+            canvas.registerImage(ImagePlacement(png: png, bounds: bounds, style: style))
+        }
     }
 
     public mutating func horizontalStroke(_ glyph: String, columns: Range<Int>, row: Int, style: TextStyle) {

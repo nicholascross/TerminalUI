@@ -342,6 +342,11 @@ public final class TerminalHost {
         var output = TerminalFrameWriter(encoder: encoder) { bytes in
             try await Task.detached { try session.writeAll(bytes) }.value
         }
+        var queriedGraphics = false
+        defer {
+            let cleanup = output.imageCleanupBytes
+            if !cleanup.isEmpty { try? session.writeAll(cleanup) }
+        }
         var size = try session.size()
         connect(source)
         deliver(.resized(size), to: source)
@@ -356,6 +361,7 @@ public final class TerminalHost {
                     completeCommand(.failure(CancellationError()))
                     continue
                 }
+                try await output.removeImages()
                 try await handOffTerminal(request, session: session)
                 if stopped || Task.isCancelled || session.terminationRequested { break }
                 output.invalidate()
@@ -370,6 +376,10 @@ public final class TerminalHost {
                 needsRepaint = true
             }
             if let grid = renderIfNeeded(source, size: size) {
+                if !queriedGraphics, !grid.imagePlacements.isEmpty {
+                    queriedGraphics = true
+                    try await Task.detached { try session.writeAll(Array(KittyGraphics.query.utf8)) }.value
+                }
                 try await output.writeFrame(grid)
                 frameWriteCount += 1
             }
@@ -391,6 +401,13 @@ public final class TerminalHost {
             if !input.bytes.isEmpty {
                 escapeDeadline.receivedInput()
                 let events = decoder.feedEvents(input.bytes)
+                if queriedGraphics {
+                    for reply in decoder.kittyGraphicsReplies {
+                        if output.acceptGraphicsReply(imageID: reply.imageID, success: reply.success) {
+                            needsRepaint = true
+                        }
+                    }
+                }
                 var copies: [String] = []
                 for event in events {
                     handleInput(event, source: source) { copies.append($0) }

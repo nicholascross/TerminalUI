@@ -94,6 +94,8 @@ A mounted timeline requests a frame when its deadline arrives and waits for that
 
 The terminal writer keeps a separate baseline for output. The encoder compares the composed grid with the last successfully written frame and encodes changed runs of cells. It encodes the full grid on a size change or when it has no baseline. The writer advances the baseline after the complete byte sequence is written. If the write fails, the writer discards the baseline and the live loop exits with an error. Updates that arrive during a write can remain pending for the next frame. If the host lends the terminal to a foreground command, it discards the old baseline on resuming and redraws from the current application state.
 
+PNG previews compose fallback text into the cell grid and record a native placement only for a fully visible rectangle outside a scroll viewport. Later painting or backdrop dimming that touches the rectangle removes the placement from the frame. The host probes for Kitty graphics when a frame first contains an eligible placement. Once the terminal confirms support, the writer hides fallback text for the images it displays and sends cell changes and graphics commands in the same output transaction. The writer owns the uploaded images and deletes their placements as they leave the frame. It removes its images before a foreground command takes over the terminal and during session teardown.
+
 [Typed runner](../Sources/TerminalUI/TerminalApp.swift) · [Terminal session](../Sources/TerminalUIRuntime/TerminalSession.swift) · [Frame encoding](../Sources/TerminalUIRendering/Drawing/FrameEncoder.swift) · [Write and commit](../Sources/TerminalUIRuntime/TerminalFrameWriter.swift)
 
 ## Extending the system

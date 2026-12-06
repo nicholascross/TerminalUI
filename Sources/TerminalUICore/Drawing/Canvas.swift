@@ -10,6 +10,7 @@ public struct Canvas {
     public let width: Int
     public let height: Int
     private let rowOffset: Int
+    private let allowsImages: Bool
     /// Indexed by grid-local row and column, like the cells in the backing grid.
     package private(set) var selectableCells: [Int: [Int: SelectableCell]] = [:]
     private var horizontalStrokes: [Int: IndexSet] = [:]
@@ -23,6 +24,7 @@ public struct Canvas {
         self.width = grid.width
         self.height = grid.height
         rowOffset = 0
+        allowsImages = true
     }
 
     public init(grid: CellGrid) {
@@ -32,6 +34,7 @@ public struct Canvas {
         width = grid.width
         height = grid.height
         rowOffset = 0
+        allowsImages = true
     }
 
     /// Keeps content coordinates while allocating storage only for the viewport.
@@ -42,6 +45,22 @@ public struct Canvas {
         self.width = grid.width
         self.height = height
         rowOffset = viewport.lowerBound
+        allowsImages = false
+    }
+
+    mutating func registerImage(_ image: ImagePlacement) {
+        let frame = MouseRect(column: 0, row: 0, width: width, height: height)
+        guard allowsImages, frame.intersecting(image.bounds) == image.bounds else { return }
+        grid.imagePlacements.append(image)
+    }
+
+    private mutating func obscureImages(columns: Range<Int>, rows: Range<Int>) {
+        guard !grid.imagePlacements.isEmpty, !columns.isEmpty, !rows.isEmpty else { return }
+        grid.imagePlacements.removeAll { image in
+            let bounds = image.bounds
+            return columns.overlaps(bounds.column ..< bounds.column + bounds.width)
+                && rows.overlaps(bounds.row ..< bounds.row + bounds.height)
+        }
     }
 
     package func cell(atX column: Int, y row: Int) -> Cell? { grid[column, row - rowOffset] }
@@ -63,6 +82,7 @@ public struct Canvas {
     package mutating func composite(_ source: Self, x: Int, y: Int) {
         let columns = (x ..< x + source.grid.width).clamped(to: 0 ..< width)
         guard !columns.isEmpty else { return }
+        obscureImages(columns: columns, rows: (y ..< y + source.grid.height).clamped(to: visibleRows))
         let sourceColumns = (columns.lowerBound - x) ..< (columns.upperBound - x)
         for row in 0 ..< source.grid.height where visibleRows.contains(y + row) {
             let destination = y + row - rowOffset
@@ -145,6 +165,9 @@ public struct Canvas {
             }
             column += characterWidth
         }
+        if max(0, x) < min(column, limit) {
+            obscureImages(columns: max(0, x) ..< min(column, limit), rows: y ..< y + 1)
+        }
     }
 
     /// Selecting through the rightmost painted glyph of a clipped line reaches its source end.
@@ -167,6 +190,7 @@ public struct Canvas {
         let endX = min(self.width, x.addingReportingOverflow(width).overflow ? self.width : x + width)
         let endY = min(visibleRows.upperBound, y.addingReportingOverflow(height).overflow ? self.height : y + height)
         guard startX < endX, startY < endY else { return }
+        obscureImages(columns: startX ..< endX, rows: startY ..< endY)
         for row in startY..<endY {
             for column in startX..<endX { eraseFootprint(x: column, y: row - rowOffset) }
         }
@@ -178,6 +202,7 @@ public struct Canvas {
         let endX = min(self.width, x.addingReportingOverflow(max(0, width)).overflow ? self.width : x + max(0, width))
         let endY = min(visibleRows.upperBound, y.addingReportingOverflow(max(0, height)).overflow ? self.height : y + max(0, height))
         guard startX < endX, startY < endY else { return }
+        obscureImages(columns: startX ..< endX, rows: startY ..< endY)
         for row in startY..<endY {
             let localRow = row - rowOffset
             eraseFootprint(x: startX, y: localRow)
@@ -192,6 +217,7 @@ public struct Canvas {
         let columns = (x ..< (x + width)).clamped(to: 0 ..< self.width)
         let rows = (y ..< (y + height)).clamped(to: visibleRows)
         guard !columns.isEmpty, !rows.isEmpty else { return }
+        obscureImages(columns: columns, rows: rows)
         grid.dimBackdrop(columns, rows: (rows.lowerBound - rowOffset) ..< (rows.upperBound - rowOffset), faintEnabled: faintEnabled)
     }
 

@@ -161,6 +161,8 @@ To copy on mouse release, set `TerminalConfiguration(mouseEnabled: true, copyOnS
 
 Use `.wrapping(false)` on a plain or styled paragraph to keep one row per source line and clip at the right edge. A selection that reaches the right edge of a clipped row includes its hidden tail. Rebuilds preserve the selection while the same selectable element has the same source text.
 
+Use `Element.imagePreview(png:altText:width:height:)` for a fixed PNG preview. Width and height are preferred dimensions in cells. The live host uses Kitty graphics when the terminal answers its probe and the preview is fully visible outside a scroll view. In-memory rendering, unsupported terminals and obscured previews display the supplied fallback text. See [image previews](Components.md#image-previews) for the declarative equivalent.
+
 The host requires a controlling TTY and rejects `TERM=dumb`. It restores terminal settings on normal exit, cancellation and handled termination signals. Unicode widths and modified key reporting depend on the emulator; Shift+Enter requires distinct terminal reporting. Job-control suspension and full bidirectional text layout are not implemented. Built-in text layout processes up to 100,000 graphemes per element. `ScrollView` content is limited to 4,096 layout rows.
 
 ## Rendering without a terminal

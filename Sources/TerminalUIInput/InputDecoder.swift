@@ -8,6 +8,8 @@ public struct InputDecoder {
     private var paste: [UInt8]?
     private var discardingControlString = false
     private var controlStringEscape = false
+    private var applicationCommand: [UInt8]?
+    package private(set) var kittyGraphicsReplies: [(imageID: UInt32, success: Bool)] = []
     private var discardingSequence = false
     /// Whether the most recently completed or active paste exceeded the configured limit.
     public private(set) var pasteWasTruncated = false
@@ -28,6 +30,7 @@ public struct InputDecoder {
     /// Decodes keyboard and mouse reports in their original order.
     public mutating func feedEvents(_ bytes: some Sequence<UInt8>) -> [TerminalEvent] {
         completedTruncatedPastes = 0
+        kittyGraphicsReplies.removeAll(keepingCapacity: true)
         buffer.append(contentsOf: bytes)
         var events: [TerminalEvent] = []
         func appendKey(_ key: KeyEvent) { events.append(.key(key)) }
@@ -40,9 +43,16 @@ public struct InputDecoder {
             if discardingControlString {
                 let byte = buffer.removeFirst()
                 if byte == 7 || (controlStringEscape && byte == 92) {
+                    if byte == 92, let command = applicationCommand { recordKittyGraphicsReply(command) }
+                    applicationCommand = nil
                     discardingControlString = false
                     controlStringEscape = false
                 } else {
+                    if controlStringEscape || applicationCommand?.count == 256 {
+                        applicationCommand = nil
+                    } else if byte != 27 {
+                        applicationCommand?.append(byte)
+                    }
                     controlStringEscape = byte == 27
                 }
                 continue
@@ -66,6 +76,7 @@ public struct InputDecoder {
                 let sequences = Self.keySequences
                 let start = Array("\u{1B}[200~".utf8)
                 if buffer.count >= 2, [93, 80, 88, 94, 95].contains(buffer[1]) {
+                    applicationCommand = buffer[1] == 95 ? [] : nil
                     buffer.removeFirst(2)
                     discardingControlString = true
                     controlStringEscape = false
@@ -169,6 +180,14 @@ public struct InputDecoder {
         let standalone = buffer.count == 1
         buffer.removeAll()
         return standalone ? [.escape] : []
+    }
+
+    private mutating func recordKittyGraphicsReply(_ command: [UInt8]) {
+        guard command.first == 71, let separator = command.firstIndex(of: 59) else { return }
+        let controls = String(decoding: command[1 ..< separator], as: UTF8.self)
+        guard let field = controls.split(separator: ",").first(where: { $0.hasPrefix("i=") }),
+              let id = UInt32(field.dropFirst(2)), id > 0 else { return }
+        kittyGraphicsReplies.append((id, command.dropFirst(separator + 1).elementsEqual("OK".utf8)))
     }
 
     private mutating func appendPaste(_ bytes: ArraySlice<UInt8>) {

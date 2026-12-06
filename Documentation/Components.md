@@ -91,6 +91,18 @@ Button("Refresh", focusable: false)
 
 `List` and `Table` manage selection locally when you omit `selection:`. Pass a binding when another view needs the selected value. `initialSelection:` seeds local selection when the control first appears.
 
+### Image previews
+
+Use `ImagePreview` to display a PNG in a fixed pane. Pass the encoded PNG bytes, fallback text, and the preferred width and height in terminal cells.
+
+```swift
+Panel("Screenshot") {
+    ImagePreview(png: pngData, altText: "Screenshot of the release dashboard", width: 48, height: 18)
+}
+```
+
+The live host probes for the Kitty graphics protocol. Ghostty supports the protocol and scales the image to fit the available rectangle. TerminalUI displays the fallback text in previews, when graphics are unavailable, and when an image is clipped, covered, dimmed, or inside a scroll view.
+
 ### Multi-select lists
 
 `MultiSelectList` stores checked row IDs in a `Set<String>`. Give each row a unique ID. Use a binding to share the set with other views, or use `initialSelection:` to seed local state.
