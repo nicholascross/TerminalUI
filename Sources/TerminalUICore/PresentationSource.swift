@@ -56,6 +56,12 @@ extension TerminalPresentationSource {
     public func sizeDidChange(_: TerminalSize) {}
 }
 
+@MainActor
+package protocol FramePreparingPresentation: TerminalPresentationSource {
+    var hasPendingFrame: Bool { get }
+    func prepareFrame()
+}
+
 /// An explicit, generation-scoped control address obtained from a mounted component root.
 public struct ScopedFocusTarget: Hashable, Sendable {
     package let engineID: String

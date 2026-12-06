@@ -62,6 +62,15 @@ package final class MountContext {
         record.tasks[key] = Task { await work() }
     }
 
+    /// Samples during frame preparation. The callback receives elapsed time and returns the delay until the next deadline.
+    package func scheduleFrames(
+        after interval: Duration,
+        _ sample: @escaping @MainActor (Duration) -> Duration
+    ) {
+        guard record.frameSchedule == nil else { return }
+        record.frameSchedule = FrameSchedule(identity: record.identity, driver: driver, interval: interval, sample: sample)
+    }
+
     package func install<Value>(key: String, initial: () -> Value, equals: ((Value, Value) -> Bool)?) -> StateSlot<Value> {
         if let old = record.state[key] {
             guard let typed = old as? StateSlot<Value> else {

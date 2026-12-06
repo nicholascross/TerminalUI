@@ -135,6 +135,18 @@ workspace.choiceDialog(
 
 For custom modal contents, place `Dialog(id:title:compact:content:)` with `compact: true` in an overlay. Compact dialogs leave the workspace visible and lower the contrast of cells with explicit RGB colors. To also dim text with terminal-default colors, set `TerminalConfiguration(extendedAttributes: true)` on terminals that support faint text.
 
+### Periodic content
+
+Use `TimelineView(every:)` for spinners and elapsed-time displays. Choose a positive interval and place one timeline around the views that share it.
+
+```swift
+TimelineView(every: .milliseconds(125)) { sample in
+    Text(["|", "/", "−", "\\"][sample.step % 4])
+}
+```
+
+`sample.elapsed` measures time since mount. `sample.step` counts complete intervals, starting at zero. A slow frame skips directly to the current step. Remove the timeline to stop updates. Changing the interval starts a new schedule and resets state inside the timeline.
+
 ### Keyboard shortcuts and overlays
 
 Use `.keyboardShortcut(.controlP)` to activate a button anywhere on the active screen or dialog. An overlay suspends shortcuts on the content it covers, and an active dialog restricts shortcuts to its own contents.

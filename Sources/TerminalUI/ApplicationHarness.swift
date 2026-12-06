@@ -13,7 +13,7 @@ public final class ApplicationHarness<Root: TerminalView> {
     public var context: TerminalApplicationContext { app.context }
     public var focusedTarget: ScopedFocusTarget? { app.host.focusedTarget }
     public var metrics: ComponentMetrics { app.presentation.metrics }
-    public var hasPendingUpdates: Bool { app.presentation.hasPendingUpdates }
+    public var hasPendingUpdates: Bool { app.presentation.hasPendingUpdates || app.presentation.hasPendingFrame }
     public func preview(width: Int = 80, height: Int = 24) -> [String] { app.preview(width: width, height: height) }
     public func send(_ key: KeyEvent) { app.host.handleInput(key, source: app.presentation) }
     public func send(_ event: TerminalEvent) { app.host.handleInput(event, source: app.presentation) }

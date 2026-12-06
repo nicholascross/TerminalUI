@@ -5,7 +5,7 @@ import TerminalUIRuntime
 
 /// An optional presentation source and terminal-independent component harness.
 @MainActor
-package final class ComponentApplication: TerminalPresentationSource {
+package final class ComponentApplication: FramePreparingPresentation {
     package typealias Scheduler = ComponentRuntime.Scheduler
     private let runtime: ComponentRuntime
     private let rawApplication: (any TerminalApplication)?
@@ -18,6 +18,10 @@ package final class ComponentApplication: TerminalPresentationSource {
     package var hasPendingUpdates: Bool {
         runtime.hasPendingUpdates
     }
+
+    package var hasPendingFrame: Bool { runtime.hasPendingFrame }
+
+    package func prepareFrame() { runtime.prepareFrame() }
 
     package var revision: UInt64 {
         runtime.revision

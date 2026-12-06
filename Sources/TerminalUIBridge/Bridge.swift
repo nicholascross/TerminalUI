@@ -35,6 +35,11 @@ public final class ViewPresentation<Root: TerminalView>: TerminalPresentationSou
     public func sizeDidChange(_ size: TerminalSize) { adapter.sizeDidChange(size) }
 }
 
+extension ViewPresentation: FramePreparingPresentation {
+    package var hasPendingFrame: Bool { adapter.hasPendingFrame }
+    package func prepareFrame() { adapter.prepareFrame() }
+}
+
 /// Converts typed composition to deferred engine content for explicit mixed applications.
 @MainActor
 public func engineElement(_ view: some TerminalView) -> Element {

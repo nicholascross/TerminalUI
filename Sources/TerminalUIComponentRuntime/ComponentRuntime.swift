@@ -24,6 +24,7 @@ final class MountedComponent {
     var envelope: Element = .spacer()
     var state: [String: any AnyStateSlot] = [:]
     var tasks: [String: Task<Void, Never>] = [:]
+    var frameSchedule: FrameSchedule?
     var dependencies: [ObjectIdentifier: any AnyStateSlot] = [:]
     var children: [LocalIdentity: MountedComponent] = [:]
     var orderedChildren: [MountedComponent] = []
@@ -67,6 +68,8 @@ final class MountedComponent {
         unsubscribe()
         for task in tasks.values { task.cancel() }
         tasks.removeAll()
+        frameSchedule?.cancel()
+        frameSchedule = nil
         for slot in state.values {
             slot.detach()
         }
@@ -115,6 +118,18 @@ package final class ComponentRuntime {
     package private(set) var revision: UInt64 = 0
     package var hasPendingUpdates: Bool {
         !initialized || invalidated || !driver.dirty.isEmpty
+    }
+
+    package var hasPendingFrame: Bool {
+        driver.transactionDepth == 0 && !driver.pendingFrames.isEmpty
+    }
+
+    package func prepareFrame() {
+        guard hasPendingFrame else { return }
+        let now = ContinuousClock.now
+        let pending = driver.pendingFrames
+        driver.pendingFrames.removeAll()
+        for schedule in pending.values { schedule.prepare(at: now) }
     }
 
     package var metrics: ComponentMetrics {

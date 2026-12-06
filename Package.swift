@@ -17,6 +17,7 @@ let package = Package(
         .library(name: "TerminalUIChroma", targets: ["TerminalUIChroma"]),
         .executable(name: "RepositoryDemo", targets: ["RepositoryDemo"]),
         .executable(name: "LayoutDemo", targets: ["LayoutDemo"]),
+        .executable(name: "AnimationDemo", targets: ["AnimationDemo"]),
         .executable(name: "EngineDemo", targets: ["EngineDemo"]),
         .executable(name: "HighlightedScrollDemo", targets: ["HighlightedScrollDemo"]),
     ],
@@ -64,6 +65,7 @@ let package = Package(
         ], path: "Examples/RepositoryDemo/App"),
         .target(name: "LayoutDemoSupport", dependencies: ["TerminalUI"], path: "Examples/LayoutDemo/Support"),
         .executableTarget(name: "LayoutDemo", dependencies: ["LayoutDemoSupport", "TerminalUI"], path: "Examples/LayoutDemo/App"),
+        .executableTarget(name: "AnimationDemo", dependencies: ["TerminalUI"], path: "Examples/AnimationDemo", exclude: ["README.md"]),
         .executableTarget(name: "EngineDemo", dependencies: ["TerminalUIEngine"], path: "Examples/EngineDemo", exclude: ["README.md"]),
         .executableTarget(
             name: "HighlightedScrollDemo",

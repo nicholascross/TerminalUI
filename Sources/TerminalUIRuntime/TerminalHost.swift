@@ -201,15 +201,16 @@ public final class TerminalHost {
     /// Resolves a frame using the host's focus and theme without acquiring a TTY.
     public func preview(_ source: any TerminalPresentationSource, width: Int = 80, height: Int = 24) -> [String] {
         setPreviewSize(width: width, height: height)
-        resolvePresentation(source)
+        resolvePresentation(source, preparingFrame: width > 0 && height > 0)
         let frame = engine.repaintGrid(width: width, height: height)
         publishFocus(to: source)
         return frame.lines
     }
 
-    private func resolvePresentation(_ source: any TerminalPresentationSource) {
+    private func resolvePresentation(_ source: any TerminalPresentationSource, preparingFrame: Bool = false) {
         connect(source)
         if let inputSize { source.sizeDidChange(inputSize) }
+        if preparingFrame { (source as? any FramePreparingPresentation)?.prepareFrame() }
         func resolve() {
             let invalidateRoot = needsViewRebuild
             needsViewRebuild = false
@@ -244,8 +245,9 @@ public final class TerminalHost {
     func renderIfNeeded(_ source: any TerminalPresentationSource, size: TerminalSize) -> CellGrid? {
         if inputSize != size { needsRepaint = true }
         inputSize = size
-        guard needsRepaint || source.hasPendingUpdates, size.columns > 0, size.rows > 0 else { return nil }
-        resolvePresentation(source)
+        let hasPendingFrame = (source as? any FramePreparingPresentation)?.hasPendingFrame == true
+        guard needsRepaint || source.hasPendingUpdates || hasPendingFrame, size.columns > 0, size.rows > 0 else { return nil }
+        resolvePresentation(source, preparingFrame: true)
         needsRepaint = false
         let frame = engine.repaintGrid(width: size.columns, height: size.rows)
         publishFocus(to: source)
