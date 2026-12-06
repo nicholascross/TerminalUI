@@ -26,6 +26,7 @@ public struct LayoutViewModel: Equatable, Sendable {
     public var topics: [ListRow] {
         [ListRow(id: "layout", title: "Negotiated layout"),
          ListRow(id: "components", title: "Stateful components"),
-         ListRow(id: "composer", title: "Growing composer")]
+         ListRow(id: "composer", title: "Growing composer"),
+         ListRow(id: "activity", title: "Activity indicator")]
     }
 }

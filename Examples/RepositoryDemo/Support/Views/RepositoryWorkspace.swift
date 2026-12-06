@@ -46,8 +46,9 @@ struct RepositoryWorkspace: TerminalView {
     private var inspector: some TerminalView {
         RepositoryInspector(
             title: model.inspectionTitle, output: model.output,
-            revision: model.outputRevision, showsCommit: model.inspection == .commit,
+            revision: model.outputRevision, showsCommit: model.inspection == .commit, commitLoad: model.commitLoad,
             hasNewer: model.hasNewerCommit, hasOlder: model.hasOlderCommit,
-            newer: { model.moveCommit(by: -1) }, older: { model.moveCommit(by: 1) })
+            newer: { model.moveCommit(by: -1) }, older: { model.moveCommit(by: 1) },
+            finishCommit: { model.finishCommit($0, result: $1) })
     }
 }

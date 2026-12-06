@@ -174,4 +174,48 @@ struct RepositoryNavigationTests {
         #expect(model.status.hasPrefix("Git error:"))
         #expect(model.output == previous)
     }
+
+    @Test func commitNavigationShowsLoadingInTheInspectorAndDisplaysTheLatestPatch() async throws {
+        let fixture = try RepositoryFixture()
+        defer { fixture.remove() }
+        try fixture.git(["init", "-b", "main"])
+        try fixture.git(["config", "user.name", "Demo Test"])
+        try fixture.git(["config", "user.email", "demo@example.test"])
+        for value in ["oldest", "middle", "newest"] {
+            try fixture.write("file.txt", "\(value)\n")
+            try fixture.git(["add", "."])
+            try fixture.git(["commit", "-m", value])
+        }
+        let commits = try GitRepository(directory: fixture.url.path).snapshot().commits
+        let app = ApplicationHarness(root: RepositoryScreen(directory: fixture.url.path))
+        _ = app.preview(width: 120, height: 40)
+        app.send(.altCharacter("3"))
+        let commitsTarget = try #require(app.context.focusTarget(RepositoryPane.commits))
+        #expect(app.focusedTarget == commitsTarget)
+
+        app.send(.down)
+        let firstLoadingFrame = app.preview(width: 120, height: 40).joined(separator: "\n")
+        let middle = commits[1].hash
+        #expect(firstLoadingFrame.contains("⠋  Loading commit \(middle.prefix(7))"))
+        #expect(firstLoadingFrame.contains("Newer"))
+        #expect(firstLoadingFrame.contains("Older"))
+        #expect(app.focusedTarget == commitsTarget)
+
+        app.send(.down)
+        let oldest = commits[2].hash
+        let nextLoadingFrame = app.preview(width: 120, height: 40).joined(separator: "\n")
+        #expect(nextLoadingFrame.contains("Loading commit \(oldest.prefix(7))"))
+        #expect(app.focusedTarget == commitsTarget)
+
+        let deadline = ContinuousClock.now + .seconds(3)
+        var ready = nextLoadingFrame
+        while !ready.contains("+oldest"), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+            ready = app.preview(width: 120, height: 40).joined(separator: "\n")
+        }
+        #expect(ready.contains("+oldest"))
+        #expect(!ready.contains("Loading commit"))
+        #expect(ready.contains("Inspect · Commit · \(oldest.prefix(7))"))
+        #expect(app.focusedTarget == commitsTarget)
+    }
 }

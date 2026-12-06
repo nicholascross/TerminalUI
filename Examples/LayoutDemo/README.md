@@ -28,6 +28,8 @@ Focus starts on Topics. Selecting a topic updates the inspector; moving between 
 
 Click **Overview** or **Examples** in the Inspector header to switch tabs. While the Inspector has focus, use Left and Right to switch tabs and Up and Down to scroll the page. [InspectorView](Support/Views/InspectorView.swift)
 
+Select **Activity indicator** in Topics and open **Overview** to see a two-second simulated load in the inspector. Select another topic and return to replay it.
+
 Press **Alt+3** and type in the Command editor, then click **Light theme** or press **Alt+T**. You can keep typing in the same draft after the theme changes. The theme button uses `focusable: false`, so Tab skips it. [HeaderView](Support/Views/HeaderView.swift)
 
 Choose **Notifications** in the toolbar or press **Alt+N** to open a compact choice dialog. Use **Tab** and **Enter** to try an acknowledgement dialog with **OK**, or preview an info, success, warning, or error banner. Sample banners disappear after three seconds.

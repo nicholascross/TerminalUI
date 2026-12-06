@@ -15,7 +15,15 @@ struct InspectorView: TerminalView {
     var body: some TerminalView {
         Panel("Inspector", selection: $page) {
             PanelTab("Overview", id: "overview") {
-                scrollPage("overview") { Paragraph(description) }
+                scrollPage("overview") {
+                    if selection == "activity" {
+                        if page == "overview" {
+                            ActivityIndicatorExample()
+                        }
+                    } else {
+                        Paragraph(description)
+                    }
+                }
             }
             .keyboardShortcut(.altCharacter("o"))
 
@@ -42,6 +50,27 @@ struct InspectorView: TerminalView {
             scroll.focusTarget(Pane.inspector)
         } else {
             scroll
+        }
+    }
+}
+
+private struct ActivityIndicatorExample: TerminalView {
+    @State private var isLoading = true
+
+    mutating func _installState(_ installation: StateInstallation) {
+        _isLoading._install(in: installation, key: "isLoading")
+        let isLoading = $isLoading
+        installation.context.startTask(key: "sample load") {
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            if !Task.isCancelled { isLoading.wrappedValue = false }
+        }
+    }
+
+    var body: some TerminalView {
+        if isLoading {
+            ActivityIndicator(label: "Loading overview…")
+        } else {
+            Paragraph("The overview is ready. Select another topic and return here to replay the activity indicator.")
         }
     }
 }

@@ -4,6 +4,17 @@ import Foundation
 struct RepositoryViewModel {
     enum Inspection { case workingTree, staged, branch, commit }
 
+    struct CommitRequest: Sendable {
+        let id = UUID()
+        let repository: GitRepository
+        let hash: String
+    }
+
+    enum CommitLoad {
+        case pending(CommitRequest)
+        case failed(String)
+    }
+
     let repository: GitRepository
     private(set) var snapshot: GitRepository.Snapshot
     private(set) var file: String?
@@ -13,6 +24,7 @@ struct RepositoryViewModel {
     private(set) var inspectionTitle = "Working tree"
     private(set) var output = ""
     private(set) var outputRevision = 0
+    private(set) var commitLoad: CommitLoad?
     var status = "Ready · read-only repository"
 
     init(repository: GitRepository) throws {
@@ -47,7 +59,27 @@ struct RepositoryViewModel {
 
     mutating func showWorkingDiff() { perform { try $0.inspectFile(staged: false) } }
     mutating func showStagedDiff() { perform { try $0.inspectFile(staged: true) } }
-    mutating func showCommit() { perform { try $0.inspectCommit() } }
+    mutating func showCommit() {
+        guard let commit else {
+            setCommitOutput("No commits yet in this repository.")
+            return
+        }
+        inspection = .commit
+        inspectionTitle = "Commit · \(commit.prefix(7))"
+        commitLoad = .pending(CommitRequest(repository: repository, hash: commit))
+        status = "Loading commit \(commit.prefix(7))…"
+    }
+
+    mutating func finishCommit(_ request: CommitRequest, result: Result<String, Error>) {
+        guard case .pending(let current) = commitLoad, current.id == request.id else { return }
+        switch result {
+        case .success(let text):
+            setCommitOutput(text)
+        case .failure(let error):
+            status = "Git error: \(error.localizedDescription)"
+            commitLoad = .failed(status)
+        }
+    }
 
     mutating func moveCommit(by offset: Int) {
         guard let index = commitIndex, snapshot.commits.indices.contains(index + offset) else { return }
@@ -116,11 +148,16 @@ struct RepositoryViewModel {
 
     private mutating func inspectCommit() throws {
         let text = try commit.map { try repository.show(commit: $0) } ?? "No commits yet in this repository."
+        setCommitOutput(text)
+    }
+
+    private mutating func setCommitOutput(_ text: String) {
         setOutput(text, title: commit.map { "Commit · \($0.prefix(7))" } ?? "Commits", inspection: .commit)
         status = commit.map { "Selected commit \($0.prefix(7))" } ?? "No commits yet"
     }
 
     private mutating func setOutput(_ text: String, title: String, inspection: Inspection) {
+        commitLoad = nil
         output = text
         inspectionTitle = title
         self.inspection = inspection

@@ -1,7 +1,17 @@
 import Foundation
 
 /// Read-only Git queries. Arguments are passed directly to Git, never through a shell.
-struct GitRepository {
+struct GitRepository: Sendable {
+    private actor CommitQueries {
+        static let shared = CommitQueries()
+
+        func show(_ commit: String, in repository: GitRepository) throws -> String {
+            // Serialize Git processes and skip superseded requests that are still queued.
+            try Task.checkCancellation()
+            return try repository.show(commit: commit)
+        }
+    }
+
     struct File: Equatable {
         let path: String
         let status: String
@@ -71,6 +81,10 @@ struct GitRepository {
 
     func show(commit: String) throws -> String {
         try run(["show", "--no-ext-diff", "--no-textconv", "--format=fuller", "--stat", "--patch", commit, "--"])
+    }
+
+    func loadCommit(_ hash: String) async throws -> String {
+        try await CommitQueries.shared.show(hash, in: self)
     }
 
     func show(branch: String) throws -> String {

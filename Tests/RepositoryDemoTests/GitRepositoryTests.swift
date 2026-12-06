@@ -94,14 +94,34 @@ struct GitRepositoryTests {
         #expect(model.commit == first)
         model.moveCommit(by: -1)
         #expect(model.commit != first)
+        guard case .pending(let newer) = model.commitLoad else {
+            Issue.record("Expected a request for the newer commit")
+            return
+        }
+        model.finishCommit(newer, result: Result { try repository.show(commit: newer.hash) })
         #expect(model.output.contains("Second commit"))
         #expect(model.output.contains("+second"))
         model.moveCommit(by: 1)
         #expect(model.commit == first)
         model.moveCommit(by: 1)
         #expect(model.commit == first)
+        guard case .pending(let older) = model.commitLoad else {
+            Issue.record("Expected a request for the older commit")
+            return
+        }
         model.showWorkingDiff()
+        model.finishCommit(older, result: .success("Obsolete commit output"))
+        #expect(model.inspection == .workingTree)
+        #expect(!model.output.contains("Obsolete commit output"))
         model.showCommit()
+        guard case .pending(let selected) = model.commitLoad else {
+            Issue.record("Expected a request for the selected commit")
+            return
+        }
+        #expect(selected.id != older.id)
+        model.finishCommit(older, result: .success("Obsolete commit output"))
+        #expect(model.output != "Obsolete commit output")
+        model.finishCommit(selected, result: Result { try repository.show(commit: selected.hash) })
         #expect(model.output.contains("Full body"))
         let cleanModel = try RepositoryViewModel(repository: repository)
         #expect(cleanModel.inspection == .commit)

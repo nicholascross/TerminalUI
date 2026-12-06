@@ -137,6 +137,8 @@ For custom modal contents, place `Dialog(id:title:compact:content:)` with `compa
 
 ### Periodic content
 
+Use `ActivityIndicator(label: "Loading results…")` to show indeterminate work in a view. Give its enclosing layout the space you want it to occupy, and include the indicator only while the work is pending. The indicator stops animating when removed.
+
 Use `TimelineView(every:)` for spinners and elapsed-time displays. Choose a positive interval and place one timeline around the views that share it.
 
 ```swift
