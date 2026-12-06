@@ -206,23 +206,24 @@ public struct SurfaceDrawing: ~Copyable {
     }
 
     mutating func imagePreview(_ preview: ImagePreviewSurface, resources: SurfaceResources) {
-        let fittedBounds = WidgetSize(width: min(size.width, preview.size.width), height: min(size.height, preview.size.height))
-        guard fittedBounds.width > 0, fittedBounds.height > 0 else { return }
-        let bounds = MouseRect(column: context.originX, row: context.originY, width: fittedBounds.width, height: fittedBounds.height)
+        let size = self.size
+        guard size.width > 0, size.height > 0 else { return }
+        let bounds = MouseRect(column: context.originX, row: context.originY, width: size.width, height: size.height)
         let style = resolved(role)
-        canvas.fill(x: bounds.column, y: bounds.row, width: bounds.width, height: bounds.height, style: style)
-        if preview.mode != .native, resources.samplesImages {
+        fill(style: style)
+        let geometry = preview.geometry(within: size, cellAspect: resources.imageCellAspect)
+        var samples: SampledImage?
+        if let geometry, preview.mode != .native, resources.samplesImages {
             let cache = resources.shared(SampledImageCache.self, create: SampledImageCache.init)
-            if let image = cache.sample(preview.png, within: fittedBounds, cellAspect: resources.imageCellAspect ?? SampledImage.defaultCellAspect) {
-                drawSamples(image, background: style.reversed ? style.foreground : style.background)
-            } else {
-                write(preview.altText, row: bounds.height / 2, style: style, width: bounds.width)
-            }
+            samples = cache.sample(preview.png, geometry: geometry)
+        }
+        if let samples {
+            drawSamples(samples, background: style.reversed ? style.foreground : style.background)
         } else {
             write(preview.altText, row: bounds.height / 2, style: style, width: bounds.width)
         }
-        if preview.mode != .sampled, preview.png.hasPNGSignature {
-            canvas.registerImage(ImagePlacement(png: preview.png, bounds: bounds, style: style))
+        if let geometry, preview.mode != .sampled {
+            canvas.registerImage(ImagePlacement(png: preview.png, bounds: bounds, geometry: geometry, style: style))
         }
     }
 

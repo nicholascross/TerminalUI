@@ -21,16 +21,15 @@ final class SampledImageCache {
         images.totalCostLimit = 64 * 1024 * 1024
     }
 
-    func sample(_ png: Data, within bounds: WidgetSize, cellAspect: Double) -> SampledImage? {
+    func sample(_ png: Data, geometry: ImagePreviewGeometry) -> SampledImage? {
         let key = png as NSData
         let entry = images.object(forKey: key) ?? Entry(DecodedPNG(png))
         guard let image = entry.image else {
             images.setObject(entry, forKey: key, cost: png.count)
             return nil
         }
-        let size = SampledImage.fit(imageWidth: image.width, imageHeight: image.height, within: bounds, cellAspect: cellAspect)
-        if let samples = entry.samples, samples.size == size { return samples }
-        let samples = SampledImage(image, size: size)
+        if let samples = entry.samples, samples.geometry == geometry { return samples }
+        let samples = SampledImage(image, geometry: geometry)
         entry.samples = samples
         let sampleBytes = samples.pixels.count * MemoryLayout<SampledImage.Pixel>.stride
         images.setObject(entry, forKey: key, cost: png.count + image.pixels.count + sampleBytes)
@@ -58,40 +57,32 @@ struct SampledImage {
         }
     }
 
-    static let defaultCellAspect = 0.5
-
-    let size: WidgetSize
+    let geometry: ImagePreviewGeometry
+    var size: WidgetSize { geometry.size }
     let pixels: [Pixel]
 
-    static func fit(imageWidth: Int, imageHeight: Int, within bounds: WidgetSize, cellAspect: Double) -> WidgetSize {
-        guard bounds.width > 0, bounds.height > 0 else { return WidgetSize(width: 0, height: 0) }
-        let aspectInCells = Double(imageWidth) / Double(imageHeight) / cellAspect
-        if aspectInCells >= Double(bounds.width) / Double(bounds.height) {
-            return WidgetSize(width: bounds.width, height: max(1, Int((Double(bounds.width) / aspectInCells).rounded())))
-        }
-        return WidgetSize(width: max(1, Int((Double(bounds.height) * aspectInCells).rounded())), height: bounds.height)
-    }
-
-    fileprivate init(_ image: DecodedPNG, size: WidgetSize) {
-        self.size = size
-        let columns = size.width, rows = size.height * 2
-        let sampleWidth = Double(image.width) / Double(columns)
-        let sampleHeight = Double(image.height) / Double(rows)
+    fileprivate init(_ image: DecodedPNG, geometry: ImagePreviewGeometry) {
+        self.geometry = geometry
+        let columns = geometry.size.width, rows = geometry.size.height * 2
+        let originX = geometry.crop?.x ?? 0, originY = geometry.crop?.y ?? 0
+        let width = geometry.crop?.width ?? image.width, height = geometry.crop?.height ?? image.height
+        let sampleWidth = Double(width) / Double(columns)
+        let sampleHeight = Double(height) / Double(rows)
         let sampleArea = sampleWidth * sampleHeight
         pixels = image.pixels.withUnsafeBytes { raw in
             let source = raw.bindMemory(to: UInt8.self)
             var samples: [Pixel] = []
             samples.reserveCapacity(columns * rows)
             for row in 0 ..< rows {
-                let top = Double(row) * sampleHeight
-                let bottom = Double(row + 1) * sampleHeight
+                let top = Double(originY) + Double(row) * sampleHeight
+                let bottom = Double(originY) + Double(row + 1) * sampleHeight
                 for column in 0 ..< columns {
-                    let left = Double(column) * sampleWidth
-                    let right = Double(column + 1) * sampleWidth
+                    let left = Double(originX) + Double(column) * sampleWidth
+                    let right = Double(originX) + Double(column + 1) * sampleWidth
                     var red = 0.0, green = 0.0, blue = 0.0, alpha = 0.0
-                    for y in Int(top) ..< min(image.height, Int(bottom.rounded(.up))) {
+                    for y in Int(top) ..< min(originY + height, Int(bottom.rounded(.up))) {
                         let vertical = min(bottom, Double(y + 1)) - max(top, Double(y))
-                        for x in Int(left) ..< min(image.width, Int(right.rounded(.up))) {
+                        for x in Int(left) ..< min(originX + width, Int(right.rounded(.up))) {
                             let area = vertical * (min(right, Double(x + 1)) - max(left, Double(x)))
                             let offset = (y * image.width + x) * 4
                             let opacity = Double(source[offset + 3])

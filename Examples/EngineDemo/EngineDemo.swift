@@ -63,9 +63,8 @@ final class EngineApplication: TerminalApplication {
                     Tab(id: ImagePreviewMode.native.rawValue, title: "Native"),
                     Tab(id: ImagePreviewMode.sampled.rawValue, title: "Sampled"),
                 ], selection: imageMode.rawValue),
-                .imagePreview(png: screenshot, altText: "Screenshot of the Layout demo’s command menu",
-                              width: 48, height: 10, mode: imageMode),
-            ])
+                .imagePreview(png: screenshot, altText: "Screenshot of the Layout demo’s command menu", mode: imageMode),
+            ]).height(.fill())
         }
         return .scrollView(id: "details", content: .paragraph(description)).height(.fill())
     }

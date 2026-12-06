@@ -61,7 +61,7 @@ Most views need no explicit dimensions.
 | --- | --- | --- |
 | Text, paragraph, button | Content | Content |
 | Text field, editor | Flexible | Content |
-| List, table, scroll view | Flexible | Flexible |
+| List, table, scroll view, image preview | Flexible | Flexible |
 | Panel, dialog | Child size plus borders and padding | Child size plus borders and padding |
 | Menu bar, segmented picker, status bar, divider | Flexible | One row |
 

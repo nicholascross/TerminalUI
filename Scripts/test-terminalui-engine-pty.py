@@ -162,15 +162,25 @@ with tempfile.TemporaryDirectory(prefix='terminalui-engine-') as directory:
         chunks = [upload[2]] + re.findall(rb'\x1b_Gq=1,m=[01];([^\x1b]+)\x1b\\', initial)
         assert all(len(chunk) == 4096 for chunk in chunks[:-1]) and len(chunks[-1]) <= 4096
         assert base64.b64decode(b''.join(chunks)) == png_file.read_bytes()
+        assert b',c=20,r=4,' in upload[0]
 
+        start = len(s.history)
+        s.send(b'f')
+        filled = s.history[start:]
+        assert b'\x1b_Ga=d,d=i,i=' + upload[1] in filled
+        assert b'\x1b_Ga=p,i=' + upload[1] + b',q=1,c=20,r=5,C=1,z=0,x=84,y=0,w=760,h=380' in filled
+        assert b'\x1b_Ga=T,' not in filled
+        s.send(b'f')
+
+        start = len(s.history)
         s.send(b'm')
-        moved = s.history[len(initial):]
+        moved = s.history[start:]
         assert b'\x1b_Ga=d,d=i,i=' + upload[1] in moved
         assert b'\x1b[2;3H\x1b_Ga=p,i=' + upload[1] + b',q=1,c=22,r=5' in moved
         assert b'\x1b_Ga=T,' not in moved
         s.send(b'o')
         s.wait('Covered')
-        assert b'\x1b_Ga=d,d=I,i=' + upload[1] in s.history[len(initial) + len(moved):]
+        assert b'\x1b_Ga=d,d=I,i=' + upload[1] in s.history[start + len(moved):]
         s.send(b'o')
         s.wait('Covered', absent=True)
         s.send(b's')

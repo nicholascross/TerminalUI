@@ -104,6 +104,7 @@ private final class ImagePreviewProbe: TerminalApplication {
     var moved = false
     var covered = false
     var scrolling = false
+    var fillsImage = false
     var status = "Ready"
 
     init(host: TerminalHost, png: Data) {
@@ -112,8 +113,9 @@ private final class ImagePreviewProbe: TerminalApplication {
     }
 
     func view() -> Element {
-        let preview = Element.imagePreview(png: png, altText: "Image fallback",
-                                           width: moved ? 22 : 20, height: 5, mode: .native)
+        let preview = Element.imagePreview(png: png, altText: "Image fallback", mode: .native, aspectRatio: fillsImage ? .fill : .fit)
+            .width(.fixed(moved ? 22 : 20))
+            .height(.fixed(5))
         let content = scrolling ? Element.scrollView(id: "image-scroll", content: preview) : preview
         let pane = Element.column([
             .text(status),
@@ -124,6 +126,7 @@ private final class ImagePreviewProbe: TerminalApplication {
 
     func handle(_ action: UIAction) {
         switch action {
+        case .unhandledKey(.character("f")): fillsImage.toggle()
         case .unhandledKey(.character("m")): moved.toggle()
         case .unhandledKey(.character("o")): covered.toggle()
         case .unhandledKey(.character("s")): scrolling.toggle()

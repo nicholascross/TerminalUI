@@ -11,7 +11,8 @@ struct KittyGraphics {
         let preview: ImagePlacement
 
         func matches(_ other: ImagePlacement) -> Bool {
-            preview.bounds == other.bounds && preview.png == other.png
+            preview.bounds == other.bounds && preview.imageSize == other.imageSize
+                && preview.crop == other.crop && preview.png == other.png
         }
     }
 
@@ -50,7 +51,11 @@ struct KittyGraphics {
         var deletions = "", placements = ""
         for preview in changed {
             let bounds = preview.bounds
-            let options = "q=1,c=\(bounds.width),r=\(bounds.height),C=1,z=0"
+            let size = preview.imageSize
+            var options = "q=1,c=\(size.width),r=\(size.height),C=1,z=0"
+            if let crop = preview.crop {
+                options += ",x=\(crop.x),y=\(crop.y),w=\(crop.width),h=\(crop.height)"
+            }
             placements += "\u{1b}[\(bounds.row + 1);\(bounds.column + 1)H"
             if let index = remaining.firstIndex(where: { $0.preview.png == preview.png }) {
                 let image = remaining.remove(at: index)

@@ -93,13 +93,22 @@ Button("Refresh", focusable: false)
 
 ### Image previews
 
-Use `ImagePreview` to display a PNG in a fixed pane. Pass the encoded PNG bytes, fallback text, and the preferred width and height in terminal cells.
+Use `ImagePreview` to display a PNG. Pass the encoded PNG bytes and fallback text. The preview is flexible in both dimensions by default. Use the standard sizing modifiers on the preview or its enclosing pane to choose a size.
 
 ```swift
 Panel("Screenshot") {
-    ImagePreview(png: pngData, altText: "Screenshot of the release dashboard", width: 48, height: 18)
+    ImagePreview(png: pngData, altText: "Screenshot of the release dashboard", aspectRatio: .fill)
 }
 ```
+
+Set `aspectRatio` to control how the image uses the allocated space.
+
+- `.fit` is the default. It shows the whole image from the top leading corner and leaves any spare space blank.
+- `.fill` covers the pane with a centre crop.
+
+Both options use the terminal’s reported cell proportions when available and assume cells are twice as tall as they are wide otherwise. The displayed size is rounded to whole cells and the crop is rounded to whole source pixels.
+
+When a layout asks for the preview’s content size, the PNG header supplies its pixel dimensions. The preview measures at one column per pixel and one row per two pixels, scaled down as space requires. If the header supplies no usable dimensions, the preview measures as one line of fallback text.
 
 Set `mode` to choose how the PNG is rendered.
 
@@ -107,7 +116,7 @@ Set `mode` to choose how the PNG is rendered.
 - `.native` uses Kitty graphics under the same conditions and displays alt text otherwise.
 - `.sampled` always uses sampled cells, including on terminals that support Kitty graphics.
 
-Sampled previews fit within the allocated pane and preserve the PNG’s aspect ratio to the nearest whole cell dimensions. They use the terminal’s reported pixel and cell dimensions when available and assume cells are twice as tall as they are wide otherwise. Sampled rendering displays alt text when PNG decoding fails or terminal color output is disabled. Text-only host previews also display alt text.
+Sampled rendering displays alt text when PNG decoding fails or terminal color output is disabled. Text-only host previews also display alt text.
 
 ### Multi-select lists
 
