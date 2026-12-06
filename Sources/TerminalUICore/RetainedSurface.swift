@@ -205,15 +205,36 @@ public struct SurfaceDrawing: ~Copyable {
         canvas.fill(x: context.originX, y: context.originY, width: size.width, height: size.height, style: style)
     }
 
-    mutating func imagePreview(png: Data, altText: String, size preferred: WidgetSize) {
-        let bounds = MouseRect(column: context.originX, row: context.originY,
-                               width: min(size.width, preferred.width), height: min(size.height, preferred.height))
-        guard bounds.width > 0, bounds.height > 0 else { return }
+    mutating func imagePreview(_ preview: ImagePreviewSurface, resources: SurfaceResources) {
+        let fittedBounds = WidgetSize(width: min(size.width, preview.size.width), height: min(size.height, preview.size.height))
+        guard fittedBounds.width > 0, fittedBounds.height > 0 else { return }
+        let bounds = MouseRect(column: context.originX, row: context.originY, width: fittedBounds.width, height: fittedBounds.height)
         let style = resolved(role)
         canvas.fill(x: bounds.column, y: bounds.row, width: bounds.width, height: bounds.height, style: style)
-        write(altText, row: bounds.height / 2, style: style, width: bounds.width)
-        if png.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) {
-            canvas.registerImage(ImagePlacement(png: png, bounds: bounds, style: style))
+        if preview.mode != .native, resources.samplesImages {
+            let cache = resources.shared(SampledImageCache.self, create: SampledImageCache.init)
+            if let image = cache.sample(preview.png, within: fittedBounds, cellAspect: resources.imageCellAspect ?? SampledImage.defaultCellAspect) {
+                drawSamples(image, background: style.reversed ? style.foreground : style.background)
+            } else {
+                write(preview.altText, row: bounds.height / 2, style: style, width: bounds.width)
+            }
+        } else {
+            write(preview.altText, row: bounds.height / 2, style: style, width: bounds.width)
+        }
+        if preview.mode != .sampled, preview.png.hasPNGSignature {
+            canvas.registerImage(ImagePlacement(png: preview.png, bounds: bounds, style: style))
+        }
+    }
+
+    private mutating func drawSamples(_ image: SampledImage, background: TextStyle.Color) {
+        let columns = (0 ..< image.size.width).clamped(to: max(0, -context.originX) ..< max(0, canvas.width - context.originX))
+        for row in visibleRows.clamped(to: 0 ..< image.size.height) {
+            let start = row * 2 * image.size.width
+            for column in columns {
+                let top = image.pixels[start + column].over(background)
+                let bottom = image.pixels[start + image.size.width + column].over(background)
+                write("▀", row: row, column: column, style: TextStyle(foreground: top, background: bottom))
+            }
         }
     }
 

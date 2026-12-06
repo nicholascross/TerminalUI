@@ -24,22 +24,66 @@ for arguments in [(), ('--no-mouse',)]:
         session.stop(mouse='--no-mouse' not in arguments)
 print('EngineDemo selection, text input, mouse opt-out and terminal restoration passed')
 
-with TerminalSession(binary, columns=80, rows=24) as s:
+fallback = 'Screenshot of the Layout demo’s command menu'
+block = '▀'
+right = b'\x1b[C'
+left = b'\x1b[D'
+color_env = dict(os.environ, TERM='xterm-256color', COLORTERM='truecolor', NO_COLOR='')
+with TerminalSession(binary, columns=80, rows=24, env=color_env) as s:
     s.wait('TerminalUI Engine')
     s.send(b'\x1b[B' * 3)
-    fallback = 'Screenshot of the Layout demo’s command menu'
+    s.wait(block)
+    query = re.search(rb'\x1b_Ga=q,i=(\d+),', s.history)
+    assert query and b'\x1b_Ga=T,' not in s.history
+    assert b'38;2;' in s.history and b'48;2;' in s.history
+
+    # Leave the Kitty query unanswered through keyboard mode changes.
+    s.send(b'\t\t' + right)
     s.wait(fallback)
+    s.send(right)
+    s.wait(block)
+    assert b'\x1b_Ga=T,' not in s.history
+
+    s.send(left * 2)
+    s.wait('*Auto')
+    s.wait(block)
+    assert b'\x1b_Ga=T,' not in s.history
+    s.stop()
+
+with TerminalSession(binary, columns=80, rows=24, env=color_env) as s:
+    s.wait('TerminalUI Engine')
+    s.send(b'\x1b[B' * 3)
+    s.wait(block)
     query = re.search(rb'\x1b_Ga=q,i=(\d+),', s.history)
     assert query
+    s.send(b'\t\t' + right * 2)
+    s.wait('*Sampled')
+
+    # A capability response cannot activate Kitty while Sampled is selected.
     s.send(b'\x1b_Gi=' + query[1] + b';OK\x1b\\')
-    s.wait(fallback, absent=True)
+    assert b'\x1b_Ga=T,' not in s.history
+    s.send(left)
+    s.wait(block, absent=True)
     image = re.search(rb'\x1b_Ga=T,t=d,f=100,i=(\d+),', s.history)
     assert image
-    s.send(b'\x1b[A')
-    s.wait('The application applies text and selection changes')
-    assert b'\x1b_Ga=d,d=I,i=' + image[1] + b',' in s.history
+    s.wait(fallback, absent=True)
+
+    start = len(s.history)
+    s.send(right)
+    s.wait(block)
+    sampled = s.history[start:]
+    deletion = b'\x1b_Ga=d,d=I,i=' + image[1] + b','
+    assert sampled.index(deletion) < sampled.index(block.encode())
+    assert b'\x1b_Ga=T,' not in sampled
+
+    start = len(s.history)
+    s.send(left * 2)
+    s.wait(block, absent=True)
+    s.wait(fallback, absent=True)
+    native = s.history[start:]
+    assert re.search(rb'\x1b_Ga=T,t=d,f=100,i=(\d+),', native)
     s.stop()
-print('EngineDemo Images topic, bundled PNG and terminal fallback passed')
+print('EngineDemo keyboard mode switching, unanswered Kitty probe, native cleanup and sampled cell cleanup passed')
 
 # Keep regression controls out of the public examples, just as ComponentHostProbe does.
 bin_path = Path(subprocess.check_output(['swift', 'build', '--show-bin-path'], text=True).strip())
@@ -52,7 +96,7 @@ with tempfile.TemporaryDirectory(prefix='terminalui-engine-') as directory:
     subprocess.run(['swiftc', '-swift-version', '6', '-parse-as-library',
                     '-I', str(bin_path / 'Modules'), '-module-cache-path', str(bin_path / 'ModuleCache'),
                     '-Xcc', f'-fmodule-map-file={bin_path}/CTerminalSupport.build/module.modulemap',
-                    'Tests/Fixtures/EngineInteractionProbe/Main.swift', *objects, '-o', str(probe)], check=True)
+                    'Tests/Fixtures/EngineInteractionProbe/Main.swift', *objects, '-lpng', '-o', str(probe)], check=True)
     with TerminalSession(probe) as s:
         s.wait('Engine interaction probe')
         s.click('Click to place caret:', 2)

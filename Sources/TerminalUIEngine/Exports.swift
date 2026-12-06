@@ -14,6 +14,7 @@ public typealias CellGrid = TerminalUICore.CellGrid
 public typealias CellWidth = TerminalUICore.CellWidth
 public typealias ColorCapability = TerminalUICore.ColorCapability
 public typealias Element = TerminalUICore.Element
+public typealias ImagePreviewMode = TerminalUICore.ImagePreviewMode
 public typealias Insets = TerminalUICore.Insets
 public typealias KeyEvent = TerminalUICore.KeyEvent
 public typealias LayoutSize = TerminalUICore.LayoutSize

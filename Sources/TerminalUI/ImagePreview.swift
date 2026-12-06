@@ -6,7 +6,7 @@ public struct ImagePreview: BuiltinView {
     public typealias Body = Never
     package let makeElement: () -> Element
 
-    public init(png: Data, altText: String, width: Int, height: Int) {
-        makeElement = { .imagePreview(png: png, altText: altText, width: width, height: height) }
+    public init(png: Data, altText: String, width: Int, height: Int, mode: ImagePreviewMode = .auto) {
+        makeElement = { .imagePreview(png: png, altText: altText, width: width, height: height, mode: mode) }
     }
 }

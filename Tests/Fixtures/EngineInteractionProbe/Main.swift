@@ -113,7 +113,7 @@ private final class ImagePreviewProbe: TerminalApplication {
 
     func view() -> Element {
         let preview = Element.imagePreview(png: png, altText: "Image fallback",
-                                           width: moved ? 22 : 20, height: 5)
+                                           width: moved ? 22 : 20, height: 5, mode: .native)
         let content = scrolling ? Element.scrollView(id: "image-scroll", content: preview) : preview
         let pane = Element.column([
             .text(status),

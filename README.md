@@ -10,7 +10,7 @@ TerminalUI is a Swift framework for building interactive terminal applications s
 
 ## Getting started
 
-Use Swift 6.3 and run the app in an interactive terminal. Terminal interaction is tested on Linux, and macOS CI checks foreground terminal input. The package declares macOS 14 as its minimum macOS version.
+Use Swift 6.3 and run the app in an interactive terminal. Terminal interaction is tested on Linux, and macOS CI checks foreground terminal input. The package declares macOS 14 as its minimum macOS version. Linux builds require the libpng development package.
 
 Add the package dependency and link the `TerminalUI` library product to your SwiftPM executable target. To try the notes app in a new package, create this `Package.swift` in an empty directory.
 

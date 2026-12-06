@@ -20,6 +20,8 @@ public final class SurfaceResources {
 
     package let textLayouts: TextLayoutCache
     package let tracksSelectableText: Bool
+    package var imageCellAspect: Double?
+    package var samplesImages = true
 
     package init(textLayouts: TextLayoutCache = TextLayoutCache(), tracksSelectableText: Bool = false) {
         self.textLayouts = textLayouts

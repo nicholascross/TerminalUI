@@ -49,6 +49,16 @@ public final class UIEngine {
                                  pointerMotionEnabled: pointerMotionEnabled, backdropFaintEnabled: backdropFaintEnabled)
     }
 
+    @discardableResult
+    package func configureImageSampling(enabled: Bool, cellAspect: Double?) -> Bool {
+        let resources = states.resources
+        guard resources.samplesImages != enabled || resources.imageCellAspect != cellAspect else { return false }
+        resources.samplesImages = enabled
+        resources.imageCellAspect = cellAspect
+        renderer.invalidate()
+        return true
+    }
+
     /// Focuses an enabled, visible control in the active tree. Returns false if it cannot receive focus.
     @discardableResult
     public func focus(_ id: String, in root: Element) -> Bool {

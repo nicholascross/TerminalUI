@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix='terminalui-components-') as directory:
                     '-I', f'{bin_path}/Modules', '-module-cache-path', f'{bin_path}/ModuleCache',
                     '-Xcc', f'-fmodule-map-file={bin_path}/CTerminalSupport.build/module.modulemap',
                     '-load-plugin-executable', f'{bin_path}/TerminalUIComponentMacros-tool#TerminalUIComponentMacros',
-                    'Tests/Fixtures/ComponentHostProbe/Main.swift', *objects, '-o', executable], check=True)
+                    'Tests/Fixtures/ComponentHostProbe/Main.swift', *objects, '-lpng', '-o', executable], check=True)
     master, slave = pty.openpty()
     original = termios.tcgetattr(slave)
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 20, 60, 0, 0))

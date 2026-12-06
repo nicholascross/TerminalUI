@@ -101,7 +101,13 @@ Panel("Screenshot") {
 }
 ```
 
-The live host probes for the Kitty graphics protocol. Ghostty supports the protocol and scales the image to fit the available rectangle. TerminalUI displays the fallback text in previews, when graphics are unavailable, and when an image is clipped, covered, dimmed, or inside a scroll view.
+Set `mode` to choose how the PNG is rendered.
+
+- `.auto` is the default. The live host uses Kitty graphics when the terminal confirms support and the preview is fully visible, unobscured, undimmed, and outside a scroll view. Otherwise it uses sampled cells.
+- `.native` uses Kitty graphics under the same conditions and displays alt text otherwise.
+- `.sampled` always uses sampled cells, including on terminals that support Kitty graphics.
+
+Sampled previews fit within the allocated pane and preserve the PNG’s aspect ratio to the nearest whole cell dimensions. They use the terminal’s reported pixel and cell dimensions when available and assume cells are twice as tall as they are wide otherwise. Sampled rendering displays alt text when PNG decoding fails or terminal color output is disabled. Text-only host previews also display alt text.
 
 ### Multi-select lists
 

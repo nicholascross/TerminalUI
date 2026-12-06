@@ -3,6 +3,13 @@
 
 #include <sys/types.h>
 
+#ifdef __linux__
+#include <stdint.h>
+
+// Returns an allocated RGBA PNG decode buffer. The caller frees it.
+uint8_t *tui_decode_png(const void *bytes, size_t count, uint32_t *width, uint32_t *height);
+#endif
+
 // Installs process-wide terminal signal handlers and returns a nonblocking wakeup descriptor.
 // Only one caller may own the handlers at a time.
 int tui_signals_open(void);

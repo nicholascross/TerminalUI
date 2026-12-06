@@ -51,7 +51,7 @@ final class TerminalSession: @unchecked Sendable {
         }
         do {
             guard tcgetattr(descriptor, &original) == 0 else { throw TerminalError.systemCall("tcgetattr", errno) }
-            let initialSize = try size()
+            let initialSize = try dimensions().size
             guard initialSize.columns > 0, initialSize.rows > 0 else { throw TerminalError.invalidSize }
             signalDescriptor = tui_signals_open()
             guard signalDescriptor >= 0 else { throw TerminalError.systemCall("signals", errno) }
@@ -63,7 +63,7 @@ final class TerminalSession: @unchecked Sendable {
         }
     }
 
-    func size() throws -> TerminalSize {
+    func dimensions() throws -> (size: TerminalSize, cellAspect: Double?) {
         var value = winsize()
         #if canImport(Darwin)
             let result = ioctl(descriptor, TIOCGWINSZ, &value)
@@ -71,7 +71,11 @@ final class TerminalSession: @unchecked Sendable {
             let result = ioctl(descriptor, UInt(TIOCGWINSZ), &value)
         #endif
         guard result == 0 else { throw TerminalError.systemCall("TIOCGWINSZ", errno) }
-        return TerminalSize(columns: Int(value.ws_col), rows: Int(value.ws_row))
+        let size = TerminalSize(columns: Int(value.ws_col), rows: Int(value.ws_row))
+        guard size.columns > 0, size.rows > 0, value.ws_xpixel > 0, value.ws_ypixel > 0 else { return (size, nil) }
+        let cellWidth = Double(value.ws_xpixel) / Double(size.columns)
+        let cellHeight = Double(value.ws_ypixel) / Double(size.rows)
+        return (size, cellWidth / cellHeight)
     }
 
     func readInput(timeout: Int32, updateDescriptor: Int32 = -1) throws -> Input {

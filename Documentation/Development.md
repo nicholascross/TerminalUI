@@ -2,7 +2,7 @@
 
 ## Repository checks
 
-Use Swift 6.3 and run these commands from the repository root.
+Use Swift 6.3 and run these commands from the repository root. On Linux, install the libpng development headers and library (`libpng-dev` on Debian and Ubuntu, `libpng` on Arch). Apple builds use Image I/O.
 
 ```sh
 swift build -j 4

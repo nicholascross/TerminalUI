@@ -5,6 +5,7 @@ public import TerminalUIRuntime
 public typealias Alignment = TerminalUICore.Alignment
 public typealias BorderCharacters = TerminalUICore.BorderCharacters
 public typealias ColorCapability = TerminalUICore.ColorCapability
+public typealias ImagePreviewMode = TerminalUICore.ImagePreviewMode
 public typealias Insets = TerminalUICore.Insets
 public typealias KeyEvent = TerminalUICore.KeyEvent
 public typealias LayoutSize = TerminalUICore.LayoutSize

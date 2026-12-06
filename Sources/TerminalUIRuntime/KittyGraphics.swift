@@ -31,7 +31,7 @@ struct KittyGraphics {
 
     mutating func prepare(_ frame: inout CellGrid) -> (deletions: String, placements: String) {
         guard supported else { return ("", "") }
-        // Keep a rejected PNG in text mode while its preview remains on screen.
+        // Keep a rejected PNG in fallback mode while its preview remains on screen.
         if !rejected.isEmpty {
             rejected = rejected.filter { png in frame.imagePlacements.contains { $0.png == png } }
         }

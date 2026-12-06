@@ -201,6 +201,7 @@ public final class TerminalHost {
     /// Resolves a frame using the host's focus and theme without acquiring a TTY.
     public func preview(_ source: any TerminalPresentationSource, width: Int = 80, height: Int = 24) -> [String] {
         setPreviewSize(width: width, height: height)
+        engine.configureImageSampling(enabled: false, cellAspect: nil)
         resolvePresentation(source, preparingFrame: width > 0 && height > 0)
         let frame = engine.repaintGrid(width: width, height: height)
         publishFocus(to: source)
@@ -337,7 +338,8 @@ public final class TerminalHost {
         updateWakeup = wakeup
         defer { updateWakeup = nil; wakeup.finish() }
         var decoder = InputDecoder(pasteLimit: configuration.pasteLimit)
-        let encoder = FrameEncoder(capability: configuration.colorCapability ?? .detect(),
+        let capability = configuration.colorCapability ?? .detect()
+        let encoder = FrameEncoder(capability: capability,
                                    extendedAttributes: configuration.extendedAttributes)
         var output = TerminalFrameWriter(encoder: encoder) { bytes in
             try await Task.detached { try session.writeAll(bytes) }.value
@@ -347,7 +349,14 @@ public final class TerminalHost {
             let cleanup = output.imageCleanupBytes
             if !cleanup.isEmpty { try? session.writeAll(cleanup) }
         }
-        var size = try session.size()
+        func readSize() throws -> TerminalSize {
+            let dimensions = try session.dimensions()
+            if engine.configureImageSampling(enabled: capability != .none, cellAspect: dimensions.cellAspect) {
+                needsRepaint = true
+            }
+            return dimensions.size
+        }
+        var size = try readSize()
         connect(source)
         deliver(.resized(size), to: source)
         let clock = ContinuousClock()
@@ -368,7 +377,7 @@ public final class TerminalHost {
                 decoder = InputDecoder(pasteLimit: configuration.pasteLimit)
                 escapeDeadline = EscapeDeadline(clock: clock, milliseconds: configuration.escapeTimeoutMilliseconds)
                 nextPointerTick = nil
-                let resumedSize = try session.size()
+                let resumedSize = try readSize()
                 if resumedSize != size {
                     size = resumedSize
                     deliver(.resized(size), to: source)
@@ -392,7 +401,7 @@ public final class TerminalHost {
             wakeup.drain()
             if input.terminate || input.endOfFile { break }
             if commandRequest != nil { continue }
-            let newSize = try session.size()
+            let newSize = try readSize()
             if newSize != size {
                 size = newSize
                 deliver(.resized(size), to: source)

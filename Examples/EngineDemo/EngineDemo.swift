@@ -7,6 +7,7 @@ final class EngineApplication: TerminalApplication {
     let host: TerminalHost
     let screenshot: Data
     var selection = "layout"
+    var imageMode = ImagePreviewMode.auto
     var note = "Edit this in-memory note."
     var selectedFormats: Set<String> = ["json"]
     let topics = [
@@ -56,8 +57,15 @@ final class EngineApplication: TerminalApplication {
 
     private var details: Element {
         if selection == "images" {
-            return .imagePreview(png: screenshot, altText: "Screenshot of the Layout demo’s command menu",
-                                 width: 48, height: 10)
+            return .column([
+                .segmentedPicker(id: "image-mode", tabs: [
+                    Tab(id: ImagePreviewMode.auto.rawValue, title: "Auto"),
+                    Tab(id: ImagePreviewMode.native.rawValue, title: "Native"),
+                    Tab(id: ImagePreviewMode.sampled.rawValue, title: "Sampled"),
+                ], selection: imageMode.rawValue),
+                .imagePreview(png: screenshot, altText: "Screenshot of the Layout demo’s command menu",
+                              width: 48, height: 10, mode: imageMode),
+            ])
         }
         return .scrollView(id: "details", content: .paragraph(description)).height(.fill())
     }
@@ -74,6 +82,8 @@ final class EngineApplication: TerminalApplication {
     func handle(_ action: UIAction) {
         switch action {
         case .selectionChanged("topics", let id), .selectionChanged("topic-picker", let id): selection = id
+        case .selectionChanged("image-mode", let id):
+            if let mode = ImagePreviewMode(rawValue: id) { imageMode = mode }
         case .selectionChanged("formats-vertical", let id), .selectionChanged("formats-horizontal", let id):
             if !selectedFormats.insert(id).inserted { selectedFormats.remove(id) }
         case .textChanged("note", let value): note = value
