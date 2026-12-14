@@ -17,15 +17,16 @@ from pty_support import module_objects
 root = pathlib.Path(__file__).resolve().parent.parent
 os.chdir(root)
 bin_path = subprocess.check_output(['swift', 'build', '--show-bin-path'], text=True).strip()
-modules = ['CTerminalSupport', 'TerminalUICore', 'TerminalUIInput',
+modules = ['CTerminalSupport', 'CTerminalPNG', 'TerminalUICore', 'TerminalUIInput',
            'TerminalUILayoutEngine', 'TerminalUIInteraction', 'TerminalUIRendering',
            'TerminalUIRuntime', 'TerminalUI', 'TerminalUIComponentRuntime']
-objects = module_objects(bin_path, modules)
+objects = module_objects(bin_path, 'RepositoryDemo', modules)
 with tempfile.TemporaryDirectory(prefix='terminalui-components-') as directory:
     executable = f'{directory}/ComponentHostProbe'
     subprocess.run(['swiftc', '-swift-version', '6', '-parse-as-library',
                     '-I', f'{bin_path}/Modules', '-module-cache-path', f'{bin_path}/ModuleCache',
                     '-Xcc', f'-fmodule-map-file={bin_path}/CTerminalSupport.build/module.modulemap',
+                    '-Xcc', f'-fmodule-map-file={bin_path}/CTerminalPNG.build/module.modulemap',
                     '-load-plugin-executable', f'{bin_path}/TerminalUIComponentMacros-tool#TerminalUIComponentMacros',
                     'Tests/Fixtures/ComponentHostProbe/Main.swift', *objects, '-lpng', '-o', executable], check=True)
     master, slave = pty.openpty()

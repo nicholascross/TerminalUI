@@ -10,7 +10,7 @@ swift test -j 4
 bash Scripts/test-terminalui-components-consumer.sh
 ```
 
-The consumer check builds external Swift packages to exercise the public APIs and module boundaries. On Linux, build first and run the Python 3 PTY checks to exercise real terminal input, resizing and restoration.
+The consumer check builds external Swift packages to exercise the public APIs and module boundaries. macOS CI also builds a clean external package with Xcode 27.2 and Swift Build. On Linux, build first and run the Python 3 PTY checks to exercise real terminal input, resizing and restoration.
 
 ```sh
 python3 Scripts/test-terminalui-components-pty.py

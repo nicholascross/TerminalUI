@@ -87,15 +87,16 @@ print('EngineDemo keyboard mode switching, unanswered Kitty probe, native cleanu
 
 # Keep regression controls out of the public examples, just as ComponentHostProbe does.
 bin_path = Path(subprocess.check_output(['swift', 'build', '--show-bin-path'], text=True).strip())
-modules = ['CTerminalSupport', 'TerminalUICore', 'TerminalUIInput',
+modules = ['CTerminalSupport', 'CTerminalPNG', 'TerminalUICore', 'TerminalUIInput',
            'TerminalUILayoutEngine', 'TerminalUIInteraction', 'TerminalUIRendering',
            'TerminalUIRuntime', 'TerminalUIEngine']
-objects = module_objects(bin_path, modules)
+objects = module_objects(bin_path, 'EngineDemo', modules)
 with tempfile.TemporaryDirectory(prefix='terminalui-engine-') as directory:
     probe = Path(directory) / 'EngineInteractionProbe'
     subprocess.run(['swiftc', '-swift-version', '6', '-parse-as-library',
                     '-I', str(bin_path / 'Modules'), '-module-cache-path', str(bin_path / 'ModuleCache'),
                     '-Xcc', f'-fmodule-map-file={bin_path}/CTerminalSupport.build/module.modulemap',
+                    '-Xcc', f'-fmodule-map-file={bin_path}/CTerminalPNG.build/module.modulemap',
                     'Tests/Fixtures/EngineInteractionProbe/Main.swift', *objects, '-lpng', '-o', str(probe)], check=True)
     with TerminalSession(probe) as s:
         s.wait('Engine interaction probe')

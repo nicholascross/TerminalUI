@@ -210,9 +210,14 @@ import TerminalUIChroma
     print('Argument-aware external application: generated initializer, typed preview and help/errors before root construction passed')
     print('External SwiftPM consumers: opaque and typed bodies, generics, private macros, engine/retained surface, both bridges and Chroma passed')
 
+    c_modules = ['CTerminalSupport']
+    if sys.platform == 'linux':
+        c_modules.append('CTerminalPNG')
+    module_maps = [arg for module in c_modules
+                   for arg in ('-Xcc', f'-fmodule-map-file={bin_path}/{module}.build/module.modulemap')]
     compiler = ['swiftc', '-typecheck', '-swift-version', '6', '-parse-as-library', '-module-name', 'BoundaryConsumer',
                 '-I', str(bin_path / 'Modules'), '-module-cache-path', str(bin_path / 'ModuleCache'),
-                '-Xcc', '-fmodule-map-file=' + str(bin_path / 'CTerminalSupport.build/module.modulemap')]
+                *module_maps]
     excluded = ['Element', 'UIEngine', 'TerminalHost', 'InputDecoder', 'FrameEncoder', 'Canvas', 'CellGrid',
                 'RetainedSurface', 'SurfaceMeasurement', 'SurfaceDrawing', 'TerminalPresentationSource', 'PresentationServices']
     checks = [(name, f'let value: {name}? = nil', f"cannot find type '{name}'") for name in excluded]
@@ -236,7 +241,7 @@ import TerminalUIChroma
     triple = json.loads(run(['swiftc', '-print-target-info']))['target']['triple']
     run(['swift', 'symbolgraph-extract', '-module-name', 'TerminalUI', '-I', str(bin_path / 'Modules'), '-target', triple,
          '-minimum-access-level', 'public', '-output-dir', str(symbols), '-module-cache-path', str(bin_path / 'ModuleCache'),
-         '-Xcc', '-fmodule-map-file=' + str(bin_path / 'CTerminalSupport.build/module.modulemap')])
+         *module_maps])
     graph = json.loads((symbols / 'TerminalUI.symbols.json').read_text())
     forbidden = re.compile(r'\b(?:' + '|'.join(excluded) + r')\b')
     for symbol in graph['symbols']:
@@ -251,7 +256,10 @@ import TerminalUIChroma
     implementations = package / 'RelocatedComponents'
     implementations.mkdir()
     core = root / 'Sources' / 'TerminalUICore'
-    paths = sorted((core / 'Widgets').glob('*.swift')) + [core / name for name in ['RawStackLayout.swift', 'StackLayout.swift']]
+    # Image previews use TerminalUICore's internal drawing and native placement APIs.
+    image_preview_sources = {'ImagePreviewSurface.swift', 'SampledImage.swift'}
+    paths = sorted(path for path in (core / 'Widgets').glob('*.swift') if path.name not in image_preview_sources)
+    paths.extend(core / name for name in ['RawStackLayout.swift', 'StackLayout.swift'])
     sources = []
     for original in paths:
         copy = implementations / original.name
@@ -264,7 +272,8 @@ import TerminalUIChroma
     engine_link = bin_path / 'EngineConsumer.product' / 'Objects.LinkFileList'
     objects = [name for name in engine_link.read_text().splitlines() if '/EngineConsumer.build/' not in name]
     executable = implementations / 'probe'
-    run(compile_components + ['-package-name', 'terminalui', *sources, str(fixture), *objects, '-o', str(executable)])
+    linker_flags = ['-lpng'] if sys.platform == 'linux' else []
+    run(compile_components + ['-package-name', 'terminalui', *sources, str(fixture), *objects, *linker_flags, '-o', str(executable)])
     run([str(executable)])
     print(f'Package extension boundary: {len(paths)} relocated source files compiled and executed with frame, input and work-count parity')
 

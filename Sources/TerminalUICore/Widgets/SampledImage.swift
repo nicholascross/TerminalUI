@@ -3,7 +3,7 @@ import Foundation
 import CoreGraphics
 import ImageIO
 #elseif os(Linux)
-import CTerminalSupport
+import CTerminalPNG
 #endif
 
 final class SampledImageCache {

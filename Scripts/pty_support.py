@@ -1,6 +1,5 @@
 """Shared Linux PTY driver for the example and engine interaction checks."""
 import fcntl
-import json
 import os
 from pathlib import Path
 import pty
@@ -16,20 +15,11 @@ import unicodedata
 ENV = dict(os.environ, TERM='xterm-256color', SWIFT_BACKTRACE='disable')
 
 
-def module_objects(bin_path, modules):
-    """Link current SwiftPM outputs; globbing Swift objects also picks up deleted source files."""
-    objects = []
-    for module in modules:
-        directory = Path(bin_path) / (module + '.build')
-        output_map = directory / 'output-file-map.json'
-        if output_map.exists():
-            objects.extend(output['object'] for output in json.loads(output_map.read_text()).values() if 'object' in output)
-            module_object = directory / (module + '.swiftmodule.o')
-            if module_object.exists():
-                objects.append(str(module_object))
-        else:
-            objects.extend(str(path) for path in directory.glob('*.o'))
-    return objects
+def module_objects(bin_path, product, modules):
+    """Select current module objects from the product's SwiftPM link file list."""
+    link_list = Path(bin_path) / (product + '.product') / 'Objects.LinkFileList'
+    directories = {module + '.build' for module in modules}
+    return [path for path in link_list.read_text().splitlines() if Path(path).parent.name in directories]
 
 class TerminalSession:
     def __init__(self, binary, *arguments, columns=120, rows=40, env=ENV, redirected_stdio=()):

@@ -1,4 +1,4 @@
-name: Foreground terminal input
+name: macOS checks
 
 on: [push, pull_request]
 
@@ -15,3 +15,37 @@ jobs:
         run: swift build --product RepositoryDemo -j 4
       - name: Verify foreground kqueue input
         run: python3 Scripts/test-terminalui-foreground-pty.py "$(swift build --show-bin-path)/RepositoryDemo"
+
+  swiftpm-consumer:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build an external SwiftPM consumer
+        run: |
+          xcodebuild -version
+          xcrun swift --version
+          consumer="$(mktemp -d "$RUNNER_TEMP/terminalui-consumer.XXXXXX")"
+          mkdir -p "$consumer/Sources/Consumer"
+          cat > "$consumer/Package.swift" <<EOF
+          // swift-tools-version: 6.0
+          import PackageDescription
+          let package = Package(
+              name: "Consumer",
+              platforms: [.macOS(.v14)],
+              dependencies: [
+                  .package(name: "TerminalUI", path: "$GITHUB_WORKSPACE"),
+                  .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2")
+              ],
+              targets: [
+                  .executableTarget(name: "Consumer", dependencies: [
+                      .product(name: "TerminalUI", package: "TerminalUI"),
+                      .product(name: "ArgumentParser", package: "swift-argument-parser")
+                  ])
+              ]
+          )
+          EOF
+          printf '%s\n' 'import TerminalUI' 'import ArgumentParser' > "$consumer/Sources/Consumer/main.swift"
+          xcrun swift build --package-path "$consumer" --build-system swiftbuild -j 4

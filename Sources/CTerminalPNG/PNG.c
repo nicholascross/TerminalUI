@@ -1,5 +1,5 @@
 #ifdef __linux__
-#include "CTerminalSupport.h"
+#include "CTerminalPNG.h"
 #include <png.h>
 #include <stdlib.h>
 

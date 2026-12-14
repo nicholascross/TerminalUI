@@ -27,9 +27,13 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
     ],
     targets: [
-        .target(name: "CTerminalSupport", publicHeadersPath: "include",
-                linkerSettings: [.linkedLibrary("png", .when(platforms: [.linux]))]),
-        .target(name: "TerminalUICore", dependencies: [.target(name: "CTerminalSupport", condition: .when(platforms: [.linux]))]),
+        .target(name: "CTerminalSupport", publicHeadersPath: "include"),
+        .target(
+            name: "CTerminalPNG",
+            publicHeadersPath: "include",
+            linkerSettings: [.linkedLibrary("png", .when(platforms: [.linux]))]
+        ),
+        .target(name: "TerminalUICore", dependencies: [.target(name: "CTerminalPNG", condition: .when(platforms: [.linux]))]),
         .target(name: "TerminalUIInput", dependencies: ["TerminalUICore"]),
         .target(name: "TerminalUILayoutEngine", dependencies: ["TerminalUICore"]),
         .target(name: "TerminalUIInteraction", dependencies: ["TerminalUICore"]),
