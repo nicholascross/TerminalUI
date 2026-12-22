@@ -22,6 +22,8 @@ flowchart LR
     A(Edit) --> B{Valid?}
     B -->|Yes| C[Save]
     B -->|No| D[Error]
+    style C fill:#263c36,stroke:#a3be8c,color:#a3be8c
+    style D fill:#432f39,stroke:#bf616a,color:#ffabb2
 """
 
 private let request = """
@@ -48,7 +50,7 @@ private struct DiagramEditor: TerminalView {
             Panel("Mermaid source") {
                 TextEditor(id: "source", text: $source).initialFocus()
             }
-            .height(.fixed(7))
+            .height(.fixed(8))
             Panel("Preview") {
                 ScrollView(id: "diagram", showsScrollbar: true) {
                     switch parsed {

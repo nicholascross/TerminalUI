@@ -59,7 +59,10 @@ struct DiagramTests {
         }
         let output = raw.joined()
         #expect(output.contains("╭──────╮"))
-        #expect(output.contains("╱────────╲"))
+        #expect(output.contains("╭────────╮"))
+        #expect(output.contains("╰────────╯"))
+        #expect(output.contains("├─╯"))
+        #expect(output.contains("├─╮"))
         #expect(output.contains("Yes▶│ Save"))
         #expect(output.contains("No▶│ Error"))
         #expect(output.count(where: { $0 == "▶" }) == 3)
@@ -135,6 +138,43 @@ struct DiagramTests {
         #expect(!frame.joined().contains("comment"))
     }
 
+    @Test func `flowchart colours override only the specified theme properties`() throws {
+        let source = """
+        graph LR
+            A:::status -->|go| B
+            class B status
+            classDef status fill:#123,stroke:#abc,color:white
+            style B color:red
+            linkStyle 0 stroke:#abcdef,color:#fed
+        """
+        let tree = try Element.mermaidDiagram(MermaidDocument(source))
+        let grid = UIEngine().renderGrid(tree, width: 14, height: 3)
+        #expect(grid.lines[1] == "│ A ├─go▶│ B │")
+        #expect(grid[0, 0]?.style.foreground == .rgb(170, 187, 204))
+        for column in [1, 2, 3, 10, 11, 12] {
+            #expect(grid[column, 1]?.style.background == .rgb(17, 34, 51))
+        }
+        #expect(grid[2, 1]?.style.foreground == .rgb(255, 255, 255))
+        #expect(grid[11, 1]?.style.foreground == .rgb(255, 0, 0))
+        for column in [4, 5, 8] {
+            #expect(grid[column, 1]?.style.foreground == .rgb(171, 205, 239))
+        }
+        #expect(grid[6, 1]?.style.foreground == .rgb(255, 238, 221))
+    }
+
+    @Test func `partial styles preserve theme changes and wrapped fills`() throws {
+        let tree = try Element.mermaidDiagram(MermaidDocument("graph TD; A[界<br/>x]; classDef default fill:#123456"))
+        let engine = UIEngine()
+        for color in [TextStyle.Color.red, .blue] {
+            engine.theme.heading.foreground = color
+            let grid = engine.renderGrid(tree, width: 6, height: 4)
+            for row in 1 ... 2 {
+                #expect(grid[2, row]?.style.foreground == color)
+                #expect(grid[2, row]?.style.background == .rgb(18, 52, 86))
+            }
+        }
+    }
+
     @Test func `wide labels and theme changes`() {
         let tree = Element.mermaidDiagram("flowchart LR\nA[界面] --> B[API]")
         var theme = Theme()
@@ -202,7 +242,7 @@ struct DiagramTests {
 
     @Test func `unsupported input falls back as a whole`() {
         for source in ["graph TD\nA -->", "pie\nA", "sequenceDiagram\nA->>B: Hi\nalt Ready\nB-->>A: Done\nend",
-                       "flowchart LR\nA[Unclosed", "graph TD\nA --> A", "graph LR\nA --> B\nstyle B fill:red"]
+                       "flowchart LR\nA[Unclosed", "graph TD\nA --> A", "graph LR\nA --> B\nstyle B fill:#xyz"]
         {
             #expect(throws: MermaidDocument.ParseError.self) { try MermaidDocument(source) }
             let engine = UIEngine()
@@ -257,6 +297,23 @@ struct ParserTests {
         } catch {
             #expect(error.line == 5)
             #expect(error.description.contains("identifier"))
+        }
+    }
+
+    @Test func `style keywords can still name nodes`() throws {
+        _ = try MermaidDocument("graph LR; class --> linkStyle; linkStyle [Link] --> B")
+    }
+
+    @Test func `invalid styles report the declaration line`() {
+        for statement in ["style A fill:#1234", "style A stroke:#fff,", "style A opacity:0", "style X color:red",
+                          "class A missing", "linkStyle 1 stroke:red", "linkStyle 0 fill:#123"]
+        {
+            do {
+                _ = try MermaidDocument("graph LR\nA-->B\n" + statement)
+                Issue.record("Accepted invalid style")
+            } catch {
+                #expect(error.line == 3)
+            }
         }
     }
 

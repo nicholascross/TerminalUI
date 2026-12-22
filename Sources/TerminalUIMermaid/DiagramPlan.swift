@@ -12,6 +12,7 @@ struct DiagramPlan: RetainedSurfacePlacement {
         let column: Int
         let text: String
         let role: TextRole
+        var colors = StyleOverride()
     }
 
     let size: WidgetSize
@@ -28,27 +29,30 @@ struct DiagramPlan: RetainedSurfacePlacement {
         rows = source.lines.prefix(size.height).map { [Run(column: 0, text: $0, role: .normal)] }
     }
 
-    mutating func write(_ text: String, at column: Int, _ row: Int, role: TextRole = .normal) {
-        rows[row].append(Run(column: column, text: text, role: role))
+    mutating func write(_ text: String, at column: Int, _ row: Int, role: TextRole = .normal, colors: StyleOverride = .init()) {
+        rows[row].append(Run(column: column, text: text, role: role, colors: colors))
     }
 
-    mutating func box(_ label: WrappedText, shape: BoxShape, column: Int, row: Int, width: Int, height: Int) {
+    mutating func box(_ label: WrappedText, shape: BoxShape, colors: DiagramColors = .init(), column: Int, row: Int, width: Int, height: Int) {
         let top, bottom: (String, String)
         switch shape {
         case .rectangle: (top, bottom) = (("┌", "┐"), ("└", "┘"))
-        case .rounded: (top, bottom) = (("╭", "╮"), ("╰", "╯"))
-        case .decision: (top, bottom) = (("╱", "╲"), ("╲", "╱"))
+        case .rounded, .decision: (top, bottom) = (("╭", "╮"), ("╰", "╯"))
         }
+        let border = StyleOverride(foreground: colors.stroke)
+        let interior = StyleOverride(foreground: colors.text, background: colors.fill)
         let bar = String(repeating: "─", count: width - 2)
-        write(top.0 + bar + top.1, at: column, row, role: .border)
-        write(bottom.0 + bar + bottom.1, at: column, row + height - 1, role: .border)
+        write(top.0 + bar + top.1, at: column, row, role: .border, colors: border)
+        write(bottom.0 + bar + bottom.1, at: column, row + height - 1, role: .border, colors: border)
+        let fill = colors.fill.map { _ in String(repeating: " ", count: width - 2) }
         for offset in 1 ..< height - 1 {
-            write("│", at: column, row + offset, role: .border)
-            write("│", at: column + width - 1, row + offset, role: .border)
+            if let fill { write(fill, at: column + 1, row + offset, colors: interior) }
+            write("│", at: column, row + offset, role: .border, colors: border)
+            write("│", at: column + width - 1, row + offset, role: .border, colors: border)
         }
         for (offset, line) in label.lines.enumerated() {
             write(line, at: column + (width - CellWidth.length(of: line)) / 2, row + (height - label.lines.count) / 2 + offset,
-                  role: shape == .decision ? .accent : .heading)
+                  role: shape == .decision ? .accent : .heading, colors: interior)
         }
     }
 
@@ -57,7 +61,7 @@ struct DiagramPlan: RetainedSurfacePlacement {
         for row in drawing.visibleRows.clamped(to: rows.indices) {
             for run in rows[row] {
                 drawing.write(run.text, row: row, column: offset + run.column,
-                              style: drawing.resolved(run.role == .normal ? drawing.role : run.role))
+                              style: run.colors.applying(to: drawing.resolved(run.role == .normal ? drawing.role : run.role)))
             }
         }
     }

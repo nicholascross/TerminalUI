@@ -246,7 +246,7 @@ private struct FlowLayout {
         for level in levels {
             for box in level.boxes {
                 let cross = widest / 2 - level.breadth / 2 + box.start
-                plan.box(labels[box.node], shape: chart.nodes[box.node].shape,
+                plan.box(labels[box.node], shape: chart.nodes[box.node].shape, colors: chart.nodes[box.node].colors,
                          column: horizontal ? level.start : cross, row: horizontal ? cross : level.start,
                          width: horizontal ? level.depth : box.breadth, height: horizontal ? box.breadth : level.depth)
             }
@@ -254,7 +254,7 @@ private struct FlowLayout {
                 if let position = level.inputs[edge] {
                     let line = chart.edges[edge].line(horizontal: horizontal)
                     for along in level.start ..< level.start + level.depth {
-                        stroke(line, along, position, in: &plan)
+                        stroke(line, along, position, edge: chart.edges[edge], in: &plan)
                     }
                 }
             }
@@ -265,8 +265,8 @@ private struct FlowLayout {
         return plan
     }
 
-    private func stroke(_ glyph: String, _ along: Int, _ across: Int, in plan: inout DiagramPlan) {
-        plan.write(glyph, at: horizontal ? along : across, horizontal ? across : along, role: .accent)
+    private func stroke(_ glyph: String, _ along: Int, _ across: Int, edge: Flowchart.Edge, in plan: inout DiagramPlan) {
+        plan.write(glyph, at: horizontal ? along : across, horizontal ? across : along, role: .accent, colors: .init(foreground: edge.colors.stroke))
     }
 
     private func draw(_ gap: Gap, after level: Level, before next: Level, chart: Flowchart, in plan: inout DiagramPlan) {
@@ -274,12 +274,13 @@ private struct FlowLayout {
         let end = start + gap.depth - 1
         var stems = [Set<Int>](repeating: [], count: gap.turns)
         for link in gap.links {
-            let line = chart.edges[link.edge].line(horizontal: horizontal)
+            let edge = chart.edges[link.edge]
+            let line = edge.line(horizontal: horizontal)
             let turn = start + 1 + link.turn
             for along in start ... end {
                 if along == turn && link.source != link.target { continue }
                 let across = along < turn ? link.source : link.target
-                stroke(line, along, across, in: &plan)
+                stroke(line, along, across, edge: edge, in: &plan)
                 if along > start, along <= start + gap.turns { stems[along - start - 1].insert(across) }
             }
         }
@@ -288,32 +289,32 @@ private struct FlowLayout {
             let turn = start + 1 + link.turn
             if link.source != link.target {
                 let increasing = link.source < link.target
-                stroke(increasing ? (horizontal ? "┐" : "└") : "┘", turn, link.source, in: &plan)
-                stroke(increasing ? (horizontal ? "└" : "┐") : "┌", turn, link.target, in: &plan)
+                stroke(increasing ? (horizontal ? "╮" : "╰") : "╯", turn, link.source, edge: edge, in: &plan)
+                stroke(increasing ? (horizontal ? "╰" : "╮") : "╭", turn, link.target, edge: edge, in: &plan)
                 let line = edge.line(horizontal: !horizontal)
                 for across in (link.span.lowerBound + 1) ..< link.span.upperBound {
-                    stroke(stems[link.turn].contains(across) ? "┼" : line, turn, across, in: &plan)
+                    stroke(stems[link.turn].contains(across) ? "┼" : line, turn, across, edge: edge, in: &plan)
                 }
             }
             let reversed = level.boxes.contains { $0.node == edge.target } || next.boxes.contains { $0.node == edge.source }
             if link.atStart {
                 if reversed, edge.directed {
-                    stroke(horizontal ? "◀" : "▲", start, link.source, in: &plan)
+                    stroke(horizontal ? "◀" : "▲", start, link.source, edge: edge, in: &plan)
                 } else {
-                    stroke(horizontal ? "├" : "┬", start - 1, link.source, in: &plan)
+                    stroke(horizontal ? "├" : "┬", start - 1, link.source, edge: edge, in: &plan)
                 }
             }
             if link.atEnd {
                 if edge.directed, !reversed {
-                    stroke(horizontal ? "▶" : "▼", end, link.target, in: &plan)
+                    stroke(horizontal ? "▶" : "▼", end, link.target, edge: edge, in: &plan)
                 } else {
-                    stroke(horizontal ? "┤" : "┴", end + 1, link.target, in: &plan)
+                    stroke(horizontal ? "┤" : "┴", end + 1, link.target, edge: edge, in: &plan)
                 }
                 if let label = captions[link.edge] {
                     for (offset, text) in label.lines.enumerated() {
                         let column = horizontal ? end - label.width : link.target - CellWidth.length(of: text) / 2
                         let row = horizontal ? link.target - label.lines.count / 2 : end - label.lines.count
-                        plan.write(text, at: column, row + offset, role: .secondary)
+                        plan.write(text, at: column, row + offset, role: .secondary, colors: .init(foreground: edge.colors.text))
                     }
                 }
             }

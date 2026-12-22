@@ -59,6 +59,7 @@ public struct MermaidDocument: Sendable {
         guard isSequence ? !sequence.names.isEmpty : !flow.nodes.isEmpty else {
             throw ParseError(line: header ?? 1, message: "Empty diagram")
         }
+        if !isSequence { try flow.resolveClasses() }
         diagram = isSequence ? .sequence(sequence) : .flow(flow)
     }
 }
@@ -149,10 +150,80 @@ private struct Statement {
     }
 }
 
+struct DiagramColors {
+    var fill: TextStyle.Color?
+    var stroke: TextStyle.Color?
+    var text: TextStyle.Color?
+
+    mutating func inherit(_ base: Self) {
+        fill = fill ?? base.fill
+        stroke = stroke ?? base.stroke
+        text = text ?? base.text
+    }
+}
+
+private extension Statement {
+    /// A node named class or linkStyle can still start a link or a labelled node.
+    mutating func styleKeyword(_ word: String) -> Bool {
+        var candidate = self
+        guard candidate.keyword(word), let first = candidate.rest.first,
+              first.isLetter || first.isNumber || first == "_" else { return false }
+        self = candidate
+        return true
+    }
+
+    mutating func colors(link: Bool = false) throws(ParseError) -> DiagramColors {
+        var result = DiagramColors()
+        repeat {
+            let property = try identifier()
+            guard take(":") else { throw error("Expected ':' after \(property)") }
+            let value = rest.prefix { !$0.isWhitespace && $0 != "," }
+            guard let color = Self.color(value.lowercased()) else {
+                throw error("Expected a basic colour name, #RGB or #RRGGBB")
+            }
+            rest = rest.dropFirst(value.count).drop(while: \.isWhitespace)
+            switch property {
+            case "fill" where !link: result.fill = color
+            case "stroke": result.stroke = color
+            case "color": result.text = color
+            default: throw error("Unsupported style property \(property)")
+            }
+        } while take(",")
+        guard rest.isEmpty else {
+            throw error("Expected comma between style properties")
+        }
+        return result
+    }
+
+    static func color(_ value: String) -> TextStyle.Color? {
+        let hex: Substring
+        if value.hasPrefix("#") {
+            hex = value.dropFirst()
+        } else {
+            guard let named = basicColors[value] else { return nil }
+            hex = named[...]
+        }
+        guard hex.count == 3 || hex.count == 6, hex.allSatisfy(\.isHexDigit) else { return nil }
+        let digits = hex.count == 3 ? hex.map { String(repeating: $0, count: 2) }.joined() : String(hex)
+        guard let rgb = UInt32(digits, radix: 16) else { return nil }
+        return .rgb(UInt8(rgb >> 16), UInt8((rgb >> 8) & 255), UInt8(rgb & 255))
+    }
+
+    /// CSS basic colours have fixed RGB values independent of the terminal palette.
+    static let basicColors = [
+        "black": "000000", "silver": "c0c0c0", "gray": "808080", "white": "ffffff",
+        "maroon": "800000", "red": "ff0000", "purple": "800080", "fuchsia": "ff00ff",
+        "green": "008000", "lime": "00ff00", "olive": "808000", "yellow": "ffff00",
+        "navy": "000080", "blue": "0000ff", "teal": "008080", "aqua": "00ffff",
+    ]
+}
+
 struct Flowchart {
     struct Node {
         var label: String
         var shape: BoxShape
+        var colors = DiagramColors()
+        var styleClass: (name: String, line: Int)?
     }
 
     struct Edge {
@@ -161,14 +232,78 @@ struct Flowchart {
         let directed: Bool
         let dotted: Bool
         let label: String
+        var colors = DiagramColors()
     }
 
     var horizontal = false
     private(set) var nodes: [Node] = []
     private(set) var edges: [Edge] = []
     private var ids: [String: Int] = [:]
+    private var classes: [String: DiagramColors] = [:]
+
+    fileprivate mutating func resolveClasses() throws(ParseError) {
+        for index in nodes.indices {
+            if let reference = nodes[index].styleClass {
+                guard let colors = classes[reference.name] else {
+                    throw ParseError(line: reference.line, message: "Unknown class \(reference.name)")
+                }
+                nodes[index].colors.inherit(colors)
+            } else if let colors = classes["default"] {
+                nodes[index].colors.inherit(colors)
+            }
+        }
+        classes.removeAll()
+    }
+
+    private func existingNode(_ input: inout Statement) throws(ParseError) -> Int {
+        let id = try input.identifier()
+        guard let index = ids[id] else { throw input.error("Unknown node \(id)") }
+        return index
+    }
 
     fileprivate mutating func parse(_ input: inout Statement) throws(ParseError) {
+        if input.keyword("style") {
+            let index = try existingNode(&input)
+            var colors = try input.colors()
+            colors.inherit(nodes[index].colors)
+            nodes[index].colors = colors
+            return
+        }
+        if input.keyword("classDef") {
+            let name = try input.identifier()
+            classes[name] = try input.colors()
+            return
+        }
+        if input.styleKeyword("class") {
+            var targets: [Int] = []
+            repeat {
+                try targets.append(existingNode(&input))
+            } while input.take(",")
+            let name = try input.identifier()
+            guard input.rest.isEmpty else {
+                throw input.error("Expected one class name")
+            }
+            for target in targets {
+                nodes[target].styleClass = (name, input.line)
+            }
+            return
+        }
+        if input.styleKeyword("linkStyle") {
+            var targets: [Int] = []
+            repeat {
+                guard let index = try Int(input.identifier()), edges.indices.contains(index) else {
+                    throw input.error("Expected the zero-based index of an existing link")
+                }
+                targets.append(index)
+            } while input.take(",")
+            let colors = try input.colors(link: true)
+            for target in targets {
+                var merged = colors
+                merged.inherit(edges[target].colors)
+                edges[target].colors = merged
+            }
+            return
+        }
         var source = try node(&input)
         while !input.rest.isEmpty {
             let directed: Bool
@@ -202,18 +337,19 @@ struct Flowchart {
             ids[id] = index
             try nodes.append(Node(label: input.label(id), shape: .rectangle))
         }
-        let shape: BoxShape
-        let close: String
         if input.take("[") {
-            (shape, close) = (.rectangle, "]")
+            nodes[index].label = try input.label(until: "]")
+            nodes[index].shape = .rectangle
         } else if input.take("(") {
-            (shape, close) = (.rounded, ")")
+            nodes[index].label = try input.label(until: ")")
+            nodes[index].shape = .rounded
         } else if input.take("{") {
-            (shape, close) = (.decision, "}")
-        } else {
-            return index
+            nodes[index].label = try input.label(until: "}")
+            nodes[index].shape = .decision
         }
-        nodes[index] = try Node(label: input.label(until: close), shape: shape)
+        if input.take(":::") {
+            nodes[index].styleClass = try (input.identifier(), input.line)
+        }
         return index
     }
 }
