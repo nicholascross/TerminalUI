@@ -15,8 +15,10 @@ let package = Package(
         .library(name: "TerminalUIEngine", targets: ["TerminalUIEngine"]),
         .library(name: "TerminalUIBridge", targets: ["TerminalUIBridge"]),
         .library(name: "TerminalUIChroma", targets: ["TerminalUIChroma"]),
+        .library(name: "TerminalUIMermaid", targets: ["TerminalUIMermaid"]),
         .executable(name: "RepositoryDemo", targets: ["RepositoryDemo"]),
         .executable(name: "LayoutDemo", targets: ["LayoutDemo"]),
+        .executable(name: "MermaidDemo", targets: ["MermaidDemo"]),
         .executable(name: "AnimationDemo", targets: ["AnimationDemo"]),
         .executable(name: "EngineDemo", targets: ["EngineDemo"]),
         .executable(name: "HighlightedScrollDemo", targets: ["HighlightedScrollDemo"]),
@@ -56,6 +58,7 @@ let package = Package(
             "TerminalUICore", "TerminalUIRuntime", "TerminalUIComponentRuntime", "TerminalUIComponentMacros",
         ]),
         .target(name: "TerminalUIChroma", dependencies: ["TerminalUICore", .product(name: "Chroma", package: "Chroma")]),
+        .target(name: "TerminalUIMermaid", dependencies: ["TerminalUI", "TerminalUICore"]),
         .target(name: "TerminalUIArgumentParser", dependencies: [
             "TerminalUI", "TerminalUIComponentMacros", .product(name: "ArgumentParser", package: "swift-argument-parser"),
         ]),
@@ -70,6 +73,7 @@ let package = Package(
         ], path: "Examples/RepositoryDemo/App"),
         .target(name: "LayoutDemoSupport", dependencies: ["TerminalUI"], path: "Examples/LayoutDemo/Support"),
         .executableTarget(name: "LayoutDemo", dependencies: ["LayoutDemoSupport", "TerminalUI"], path: "Examples/LayoutDemo/App"),
+        .executableTarget(name: "MermaidDemo", dependencies: ["TerminalUI", "TerminalUIMermaid"], path: "Examples/MermaidDemo"),
         .executableTarget(name: "AnimationDemo", dependencies: ["TerminalUI"], path: "Examples/AnimationDemo", exclude: ["README.md"]),
         .executableTarget(
             name: "EngineDemo", dependencies: ["TerminalUIEngine"], path: "Examples/EngineDemo",
@@ -107,6 +111,7 @@ let package = Package(
         .testTarget(name: "TerminalUIRuntimeTests", dependencies: ["TerminalUICore", "TerminalUIRendering", "TerminalUIRuntime"]),
         .testTarget(name: "TerminalUICompatibilityTests", dependencies: ["TerminalUIEngine"]),
         .testTarget(name: "TerminalUIChromaTests", dependencies: ["TerminalUIChroma", "TerminalUIEngine"]),
+        .testTarget(name: "TerminalUIMermaidTests", dependencies: ["TerminalUIMermaid", "TerminalUI", "TerminalUIEngine"]),
     ],
     swiftLanguageModes: [.v6],
 )

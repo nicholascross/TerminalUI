@@ -64,6 +64,10 @@ These responsibilities share data. Layout can read widget state when measuring a
 
 A composed chart is a passive surface. Its declarations supply plots, series and reference rules. The surface resolves one scale per axis, reserves cells for labels and the legend, and projects each plot into the same area. Legend swatches use the glyph and role assigned to the plotted series. Chart state belongs to the application, so changing the domain or any series supplies a fresh declaration.
 
+The optional `TerminalUIMermaid` product supplies a passive surface to both APIs. A `MermaidDocument` holds the source and the parsed relationships independently of terminal size. The [surface](../Sources/TerminalUIMermaid/MermaidDiagram.swift) retains its most recent width and drawing plan so measurement and placement agree on the height, including when the source replaces a diagram. Placement recalculates the plan if the allocation differs from the measured width. Only visible rows are drawn, with roles resolved against the current theme.
+
+[Flowchart layout](../Sources/TerminalUIMermaid/FlowLayout.swift) assigns nodes to levels and reserves space through intermediate levels for long links. A return link keeps its original arrow direction even when layout visits its destination first. [Sequence layout](../Sources/TerminalUIMermaid/SequenceLayout.swift) spaces lifelines to accommodate headers and messages. Both layouts measure labels in terminal cells and wrap labels before positioning the surrounding strokes.
+
 [Sizing and placement](Layout.md) · [Retained layout nodes](../Sources/TerminalUILayoutEngine/LayoutNode.swift) · [Engine wiring](../Sources/TerminalUIRendering/UIEngine.swift) · [Frame composition](../Sources/TerminalUIRendering/FrameRenderer.swift)
 
 ## Input, focus, and visibility

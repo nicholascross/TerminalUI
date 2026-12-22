@@ -80,6 +80,8 @@ Tables use `TableColumn` and `TableRow`. Columns accept fixed widths, weighted f
 
 Use `Chart`, the `BarChart` and `LineChart` builder factories, or `Sparkline` to add passive [charts](Components.md#charts) to a raw tree. The chart factories accept `xAxis:`, `yAxis:` and `legend:` options. Use `Element.barChart(entries, axis: .vertical, legend: "Build time change (s)")` for the single-series shorthand.
 
+With the optional `TerminalUIMermaid` product, import `TerminalUIMermaid` and use `Element.mermaidDiagram(source)` or `Element.mermaidDiagram(document)` for a parsed `MermaidDocument`. Both APIs share the [supported Mermaid syntax and sizing behaviour](Components.md#mermaid-diagrams).
+
 ## Menus and shortcuts
 
 Raw menus use `MenuItem` values and application-owned search and selection.

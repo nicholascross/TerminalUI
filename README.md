@@ -7,6 +7,7 @@ TerminalUI is a Swift framework for building interactive terminal applications s
 - Build resizable sidebars, tabbed panels and scrolling detail panes.
 - Edit text and browse lists and tables with the keyboard or optional mouse input.
 - Compare categories and track trends with [bar charts, line charts and sparklines](Documentation/Components.md#charts).
+- Display [Mermaid flowcharts and sequence diagrams](Documentation/Components.md#mermaid-diagrams) with the optional `TerminalUIMermaid` library.
 - Add searchable command menus, dialogs and notification banners. Style the screen with built-in themes.
 
 ## Getting started
@@ -95,6 +96,7 @@ Run these commands from a checkout of TerminalUI.
 | Demo | What to try | Command |
 | --- | --- | --- |
 | [Layout](Examples/LayoutDemo/README.md) | Resize the sidebar, switch inspector tabs or press Ctrl-P to search for a command. | `swift run LayoutDemo` |
+| [Mermaid](Examples/MermaidDemo/MermaidDemo.swift) | Edit a flowchart or sequence diagram and watch the preview update. | `swift run MermaidDemo` |
 | [Animation](Examples/AnimationDemo/README.md) | Compare a shared timeline with up to 480 independently scheduled tiles while testing keyboard input. | `swift run AnimationDemo` |
 | [Repository browser](Examples/RepositoryDemo/README.md) | Browse branches and commits or inspect file diffs. Requires Git on your `PATH`. | `swift run RepositoryDemo --repo .` |
 | [Highlighted scroll](Examples/HighlightedScrollDemo/README.md) | Scroll through and select text in a long, syntax-highlighted Swift document. | `swift run HighlightedScrollDemo` |

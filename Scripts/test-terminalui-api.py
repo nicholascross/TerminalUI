@@ -18,7 +18,7 @@ def run(args, **kwargs):
 
 graph = json.loads(run(['swift', 'package', 'dump-package']))
 products = {product['name'] for product in graph['products']}
-assert {'TerminalUI', 'TerminalUIEngine', 'TerminalUIBridge', 'TerminalUIChroma'} <= products
+assert {'TerminalUI', 'TerminalUIEngine', 'TerminalUIBridge', 'TerminalUIChroma', 'TerminalUIMermaid'} <= products
 assert not {'TerminalUIComponents', 'TerminalUILayout'} & products
 by_name = {target['name']: target for target in graph['targets']}
 def dependencies(name):
@@ -65,7 +65,8 @@ let package = Package(name: "ExternalConsumers", dependencies: [
         .product(name: "TerminalUI", package: "TerminalUI"),
         .product(name: "TerminalUIEngine", package: "TerminalUI"),
         .product(name: "TerminalUIBridge", package: "TerminalUI"),
-        .product(name: "TerminalUIChroma", package: "TerminalUI")
+        .product(name: "TerminalUIChroma", package: "TerminalUI"),
+        .product(name: "TerminalUIMermaid", package: "TerminalUI")
     ])
 ])
 '''.replace('ROOT', json.dumps(str(root)))
@@ -127,8 +128,13 @@ struct OneChild: ElementLayout {
 import TerminalUIEngine
 import TerminalUIBridge
 import TerminalUIChroma
+import TerminalUIMermaid
 @main struct Main {
     @MainActor static func main() throws {
+        let diagram = try MermaidDocument("graph LR; A-->B")
+        let typed = TerminalApp(root: MermaidDiagram(diagram)).preview(width: 20, height: 3)
+        let rendered = UIEngine().render(.mermaidDiagram(diagram), width: 20, height: 3)
+        precondition(typed == rendered && rendered[1].contains("▶"))
         let spans = try SyntaxHighlighter().spans("let answer = 42", language: "swift")
         let view = EngineContent(TerminalUIEngine.Element.text("embedded"))
         let source = ViewPresentation(root: TerminalUI.Column {
@@ -208,7 +214,7 @@ import TerminalUIChroma
         assert result.returncode == exit_code, (args, result.stdout, result.stderr)
         assert 'Usage:' in result.stdout + result.stderr or 'USAGE:' in result.stdout + result.stderr
     print('Argument-aware external application: generated initializer, typed preview and help/errors before root construction passed')
-    print('External SwiftPM consumers: opaque and typed bodies, generics, private macros, engine/retained surface, both bridges and Chroma passed')
+    print('External SwiftPM consumers: opaque and typed bodies, generics, private macros, engine/retained surface, both bridges, Chroma and Mermaid passed')
 
     c_modules = ['CTerminalSupport']
     if sys.platform == 'linux':

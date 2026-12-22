@@ -145,6 +145,41 @@ The default `.horizontal` orientation uses one row per entry. With `axis: .verti
 
 The chart uses the width offered by its parent and truncates labels to fit. Use a `ScrollView` for long horizontal charts. A vertical chart uses an ellipsis at the right edge when some categories cannot fit. Use `.height(...)` to give a vertical chart more or fewer rows. With too few rows for the plot, it shows the labels and values as space permits.
 
+### Mermaid diagrams
+
+Add the `TerminalUIMermaid` library product alongside `TerminalUI`. Pass the contents of one Mermaid diagram to `MermaidDiagram`. Omit Markdown fences. The view draws Unicode text and lines in the terminal grid.
+
+```swift
+import TerminalUI
+import TerminalUIMermaid
+
+struct Workflow: TerminalView {
+    var body: some TerminalView {
+        ScrollView(id: "workflow", showsScrollbar: true) {
+            MermaidDiagram("""
+                flowchart LR
+                    A(Edit) --> B{Valid?}
+                    B -->|Yes| C[Save]
+                    B -->|No| D[Error]
+                """)
+        }
+    }
+}
+```
+
+The view uses the width of its pane. It reduces spacing and wraps labels when needed. If the diagram still cannot fit or a link cannot be routed, the view displays the source as wrapped text. Give tall diagrams a `ScrollView` so readers can reach the last row.
+
+For a document loaded from a file or edited interactively, use `try MermaidDocument(source)` to parse it once and pass the result to `MermaidDiagram(document)`. A `MermaidDocument.ParseError` reports the one-based source `line` and a `message`. The string initializer displays the source on a parse error. Run `swift run MermaidDemo` to try both diagram types in an editor that shows diagnostics.
+
+| Diagram | Supported syntax |
+| --- | --- |
+| Flowchart | `flowchart` or `graph` with `TD`, `TB` or `LR`. Use a bare identifier, `A[Rectangle]`, `B(Rounded)` or `C{Decision}`. Reference an existing node by its identifier. Use `-->` for solid arrows and `-.->` for dotted arrows. The corresponding links without arrowheads are `---` and `-.-`. Chain links or add labels with `-->|Yes|`, `-.->|Yes|`, `-- Yes -->` or `-. Yes .->`. |
+| Sequence | `sequenceDiagram` with implicit participants in order of appearance, or declare them with `participant C as Client`. An `actor` also uses a box. Use `C->>S: Request` and `S-->>C: Response` for solid and dashed arrows. Use `->` and `-->` for lines without arrowheads. Self-messages and `autonumber` are supported. |
+
+Separate statements with newlines or semicolons. Use `%%` for comments and `<br/>` for line breaks in labels. Quote flowchart labels containing separators, as in `A["One; two"]`. The subset excludes flowchart self-links, subgraphs, custom styles, sequence fragments such as `alt` and `loop`, and activations.
+
+The parser accepts up to 64 KiB of source, 2 KiB per label, 128 nodes or participants and 256 links or messages.
+
 ### Image previews
 
 Use `ImagePreview` to display a PNG. Pass the encoded PNG bytes and fallback text. The preview is flexible in both dimensions by default. Use the standard sizing modifiers on the preview or its enclosing pane to choose a size.
