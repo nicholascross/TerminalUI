@@ -30,8 +30,14 @@ private let request = """
 sequenceDiagram
     autonumber
     Client->>Server: GET /items
-    Server->>Server: Check cache
-    Server-->>Client: 200 OK
+    alt Authorized
+        opt Cache miss
+            Server->>Server: Load items
+        end
+        Server-->>Client: 200 OK
+    else Access denied
+        Server-->>Client: 403 Forbidden
+    end
 """
 
 @TerminalComponent

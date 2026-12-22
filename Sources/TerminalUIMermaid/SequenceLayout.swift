@@ -1,8 +1,13 @@
 import TerminalUICore
 
 extension SequenceDiagram {
-    func layout(width: Int, resources: SurfaceResources) -> DiagramPlan? {
-        guard width >= 3 * names.count else { return nil }
+    func layout(width availableWidth: Int, resources: SurfaceResources) -> DiagramPlan? {
+        let inset = ((boundaries.map(\.depth).max() ?? -1) + 1) * 2
+        let width = availableWidth - 2 * inset
+        guard width > 0, width >= 3 * names.count else { return nil }
+        let titles = boundaries.map { resources.wrap($0.title, width: availableWidth - 4 * $0.depth - 4) }
+        let titleWidth = zip(boundaries, titles).map { $0.depth * 4 + $1.width + 4 }.max() ?? 0
+        guard titleWidth <= availableWidth else { return nil }
         let natural = messages.map { resources.wrap($0.label, width: nil) }
         for compact in [false, true] {
             let padding = compact ? 1 : 2
@@ -12,22 +17,34 @@ extension SequenceDiagram {
             let headers = names.map { resources.wrap($0, width: compact ? cap : nil) }
             let widths = headers.map { $0.width + padding * 2 }
             let headerHeight = (headers.map(\.lines.count).max() ?? 1) + 2
-            guard let (centers, columns) = positions(widths: widths, gap: gap, messages: natural, limit: compact ? width : nil),
+            guard let (positions, columns) = positions(widths: widths, gap: gap, messages: natural, limit: compact ? width : nil),
                   columns <= width else { continue }
+            let totalWidth = max(columns + inset * 2, titleWidth)
             var rows = headerHeight
+            var messageRows: [Int] = []
+            var boundaryRows: [Int] = []
             var labels: [WrappedText] = []
-            for (index, message) in messages.enumerated() {
-                let left = min(centers[message.source], centers[message.target])
+            for index in 0 ... messages.count {
+                while boundaryRows.count < boundaries.count, boundaries[boundaryRows.count].beforeMessage == index {
+                    let count = max(1, titles[boundaryRows.count].lines.count)
+                    boundaryRows.append(rows)
+                    rows += count
+                }
+                guard index < messages.count else { break }
+                messageRows.append(rows)
+                let message = messages[index]
+                let left = min(positions[message.source], positions[message.target])
                 let right = message.source == message.target
-                    ? (message.source + 1 < names.count ? centers[message.source + 1] : columns)
-                    : max(centers[message.source], centers[message.target])
+                    ? (message.source + 1 < names.count ? positions[message.source + 1] : columns)
+                    : max(positions[message.source], positions[message.target])
                 let available = right - left - 2
                 let label = natural[index].width <= available ? natural[index] : resources.wrap(message.label, width: available)
                 guard label.width <= available else { return nil }
                 labels.append(label)
                 rows += label.lines.count + (message.source == message.target ? 3 : 1)
             }
-            guard var plan = DiagramPlan(width: columns, height: rows) else { return nil }
+            guard var plan = DiagramPlan(width: totalWidth, height: rows) else { return nil }
+            let centers = positions.map { $0 + (totalWidth - columns) / 2 }
             for index in names.indices {
                 plan.box(
                     headers[index],
@@ -42,7 +59,8 @@ extension SequenceDiagram {
                     plan.write("│", at: centers[index], row, role: .muted)
                 }
             }
-            drawMessages(labels, centers: centers, start: headerHeight, in: &plan)
+            drawMessages(labels, centers: centers, rows: messageRows, in: &plan)
+            drawBoundaries(titles, rows: boundaryRows, in: &plan)
             return plan
         }
         return nil
@@ -74,9 +92,9 @@ extension SequenceDiagram {
         return (centers, columns)
     }
 
-    private func drawMessages(_ labels: [WrappedText], centers: [Int], start: Int, in plan: inout DiagramPlan) {
-        var row = start
+    private func drawMessages(_ labels: [WrappedText], centers: [Int], rows: [Int], in plan: inout DiagramPlan) {
         for (index, message) in messages.enumerated() {
+            var row = rows[index]
             let source = centers[message.source], target = centers[message.target]
             let left = min(source, target), right = max(source, target)
             for line in labels[index].lines {
@@ -89,7 +107,6 @@ extension SequenceDiagram {
                 plan.write("├" + bar + bar + "┐", at: source, row, role: .accent)
                 plan.write(message.dashed ? "┊" : "│", at: source + 3, row + 1, role: .accent)
                 plan.write((message.arrow ? "◀" : bar) + bar + "┘", at: source + 1, row + 2, role: .accent)
-                row += 3
             } else {
                 let shaft = String(repeating: bar, count: right - left - 1)
                 plan.write(shaft, at: left + 1, row, role: .accent)
@@ -99,7 +116,36 @@ extension SequenceDiagram {
                 } else {
                     plan.write(source < target ? "┤" : "├", at: target, row, role: .accent)
                 }
-                row += 1
+            }
+        }
+    }
+
+    private func drawBoundaries(_ titles: [WrappedText], rows: [Int], in plan: inout DiagramPlan) {
+        var starts: [Int] = []
+        for (index, boundary) in boundaries.enumerated() {
+            let left = boundary.depth * 2
+            let right = plan.size.width - left - 1
+            let row = rows[index]
+            let corners: (String, String)
+            if boundary.keyword == .end || boundary.keyword == .else {
+                for inner in (starts.removeLast() + 1) ..< row {
+                    plan.write("│", at: left, inner, role: .border)
+                    plan.write("│", at: right, inner, role: .border)
+                }
+            }
+            if boundary.keyword != .end { starts.append(row) }
+            switch boundary.keyword {
+            case .end: corners = ("└", "┘")
+            case .else: corners = ("├", "┤")
+            case .alt, .opt, .loop: corners = ("┌", "┐")
+            }
+            let rule = String(repeating: "─", count: right - left - 1)
+            plan.write(corners.0 + rule + corners.1, at: left, row, role: .border)
+            for (offset, line) in titles[index].lines.enumerated() where boundary.keyword != .end {
+                if offset > 0 {
+                    plan.write(String(repeating: " ", count: right - left - 1), at: left + 1, row + offset)
+                }
+                plan.write(" " + line + " ", at: left + 1, row + offset, role: .heading)
             }
         }
     }

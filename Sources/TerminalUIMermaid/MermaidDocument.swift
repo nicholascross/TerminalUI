@@ -56,6 +56,9 @@ public struct MermaidDocument: Sendable {
                 }
             }
         }
+        if let opening = sequence.openings.last {
+            throw ParseError(line: opening.line, message: "Missing end for \(opening.keyword.rawValue)")
+        }
         guard isSequence ? !sequence.names.isEmpty : !flow.nodes.isEmpty else {
             throw ParseError(line: header ?? 1, message: "Empty diagram")
         }
@@ -363,12 +366,44 @@ struct SequenceDiagram {
         let label: String
     }
 
+    enum Fragment: String {
+        case opt, alt, loop, `else`, end
+    }
+
+    /// A boundary precedes the next message, including when several blocks close together.
+    struct Boundary {
+        let beforeMessage: Int
+        let depth: Int
+        let keyword: Fragment
+        let title: String
+    }
+
+    fileprivate var openings: [(keyword: Fragment, line: Int)] = []
+    private(set) var boundaries: [Boundary] = []
     private(set) var names: [String] = []
     private(set) var messages: [Message] = []
     private var ids: [String: Int] = [:]
     private var numbered = false
 
     fileprivate mutating func parse(_ input: inout Statement) throws(ParseError) {
+        let token = String(input.rest.prefix { !$0.isWhitespace })
+        let remainder = input.rest.dropFirst(token.count).drop(while: \.isWhitespace)
+        if let keyword = Fragment(rawValue: token), !remainder.hasPrefix("->"), !remainder.hasPrefix("-->") {
+            _ = input.take(token)
+            switch keyword {
+            case .end:
+                guard input.rest.isEmpty, openings.popLast() != nil else { throw input.error("Unexpected end") }
+                boundaries.append(Boundary(beforeMessage: messages.count, depth: openings.count, keyword: keyword, title: ""))
+                return
+            case .else:
+                guard openings.last?.keyword == .alt else { throw input.error("Expected else inside alt") }
+            case .opt, .alt, .loop:
+                openings.append((keyword, input.line))
+            }
+            let title = input.rest.isEmpty ? token : try token + " [" + input.label(String(input.rest)) + "]"
+            boundaries.append(Boundary(beforeMessage: messages.count, depth: openings.count - 1, keyword: keyword, title: title))
+            return
+        }
         if input.rest == "autonumber" {
             numbered = true
             return

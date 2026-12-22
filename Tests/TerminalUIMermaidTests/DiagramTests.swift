@@ -216,6 +216,54 @@ struct DiagramTests {
         ])
     }
 
+    @Test func `nested optional messages and alternatives share lifelines`() throws {
+        let source = """
+        sequenceDiagram
+            autonumber
+            alt hit
+                opt log
+                    A->>B: Go
+                end
+            else miss
+                B-->>A: No
+            else
+                A->>B: OK
+            end
+            B-->>A: Bye
+        """
+        let document = try MermaidDocument(source)
+        let frame = UIEngine().render(.mermaidDiagram(document), width: 22, height: 17)
+        #expect(frame == [
+            "    ┌───┐    ┌───┐    ",
+            "    │ A │    │ B │    ",
+            "    └─┬─┘    └─┬─┘    ",
+            "┌ alt [hit] ─────────┐",
+            "│ ┌ opt [log] ─────┐ │",
+            "│ │   │ 1. Go  │   │ │",
+            "│ │   ├───────▶│   │ │",
+            "│ └────────────────┘ │",
+            "├ else [miss] ───────┤",
+            "│     │ 2. No  │     │",
+            "│     │◀╌╌╌╌╌╌╌┤     │",
+            "├ else ──────────────┤",
+            "│     │ 3. OK  │     │",
+            "│     ├───────▶│     │",
+            "└────────────────────┘",
+            "      │ 4. Bye │      ",
+            "      │◀╌╌╌╌╌╌╌┤      ",
+        ])
+    }
+
+    @Test func `wrapped loop conditions keep self messages inside the frame`() {
+        let source = "sequenceDiagram; loop retry<br/>界面; A->>A: Go; end"
+        let frame = TerminalApp(root: MermaidDiagram(source)).preview(width: 16, height: 10)
+        #expect(frame[3].contains("loop [retry"))
+        #expect(frame[4].contains("界面]"))
+        #expect(frame[6].contains("├──┐"))
+        #expect(frame[8].contains("◀─┘"))
+        #expect(frame[9].hasPrefix("└"))
+    }
+
     @Test func `self message and numbering across participants`() throws {
         let input = """
         sequenceDiagram
@@ -241,7 +289,7 @@ struct DiagramTests {
     }
 
     @Test func `unsupported input falls back as a whole`() {
-        for source in ["graph TD\nA -->", "pie\nA", "sequenceDiagram\nA->>B: Hi\nalt Ready\nB-->>A: Done\nend",
+        for source in ["graph TD\nA -->", "pie\nA", "sequenceDiagram\nA->>B: Hi\nopt Ready\nelse Invalid\nend",
                        "flowchart LR\nA[Unclosed", "graph TD\nA --> A", "graph LR\nA --> B\nstyle B fill:#xyz"]
         {
             #expect(throws: MermaidDocument.ParseError.self) { try MermaidDocument(source) }
@@ -279,7 +327,14 @@ struct DiagramTests {
 
     @Test func `narrow and empty allocations`() {
         let engine = UIEngine()
-        for source in [architecture, sequence, workflow, "sequenceDiagram\nA->>A: retry", "graph TD\nA[界面]-->B"] {
+        for source in [
+            architecture,
+            sequence,
+            workflow,
+            "sequenceDiagram;opt 界面;loop retry;A->>B: Go;end;end",
+            "sequenceDiagram\nA->>A: retry",
+            "graph TD\nA[界面]-->B",
+        ] {
             let tree = Element.mermaidDiagram(source)
             for width in 0 ... 36 {
                 let lines = engine.render(tree, width: width, height: 8)
@@ -290,6 +345,23 @@ struct DiagramTests {
 }
 
 struct ParserTests {
+    @Test func `fragment keywords can still send messages`() throws {
+        _ = try MermaidDocument("sequenceDiagram; opt ->> alt: Go; alt -->> end: Done; end -> opt: Next")
+    }
+
+    @Test func `fragment diagnostics identify the offending line or unclosed block`() {
+        for (body, line) in [("end", 3), ("else nope", 3), ("loop retry\nelse nope\nend", 4),
+                             ("alt hit\nopt log\nend", 3), ("opt ready\nend extra", 4)]
+        {
+            do {
+                _ = try MermaidDocument("sequenceDiagram\nA->>B: Hi\n" + body)
+                Issue.record("Accepted invalid fragment")
+            } catch {
+                #expect(error.line == line)
+            }
+        }
+    }
+
     @Test func `line numbers include comments and blank lines`() {
         do {
             _ = try MermaidDocument("%% title\r\nflowchart TD\r\n\r\nA --> B\r\nB -->")

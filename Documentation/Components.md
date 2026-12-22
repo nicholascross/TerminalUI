@@ -176,7 +176,7 @@ For a document loaded from a file or edited interactively, use `try MermaidDocum
 | Flowchart | `flowchart` or `graph` with `TD`, `TB` or `LR`. Use a bare identifier, `A[Rectangle]`, `B(Rounded)` or `C{Decision}`. Reference an existing node by its identifier. Use `-->` for solid arrows and `-.->` for dotted arrows. The corresponding links without arrowheads are `---` and `-.-`. Chain links or add labels with `-->|Yes|`, `-.->|Yes|`, `-- Yes -->` or `-. Yes .->`. |
 | Sequence | `sequenceDiagram` with implicit participants in order of appearance, or declare them with `participant C as Client`. An `actor` also uses a box. Use `C->>S: Request` and `S-->>C: Response` for solid and dashed arrows. Use `->` and `-->` for lines without arrowheads. Self-messages and `autonumber` are supported. |
 
-Separate statements with newlines or semicolons. Use `%%` for comments and `<br/>` for line breaks in labels. Quote flowchart labels containing separators, as in `A["One; two"]`. The subset excludes flowchart self-links, subgraphs, sequence fragments such as `alt` and `loop`, and activations. Decisions use rounded borders and the theme’s accent role for their labels.
+Separate statements with newlines or semicolons. Use `%%` for comments and `<br/>` for line breaks in labels. Quote flowchart labels containing separators, as in `A["One; two"]`. The subset excludes flowchart self-links, subgraphs and sequence activations. Decisions use rounded borders and the theme’s accent role for their labels.
 
 Flowcharts can override theme colours. Set `fill` for a node’s interior, `stroke` for its border or a link, and `color` for label text. Use `#RGB`, `#RRGGBB` or one of the 16 basic CSS colour names. Sequence diagrams use the active theme.
 
@@ -191,6 +191,23 @@ flowchart LR
 ```
 
 Place `style` and `class` statements after the nodes they reference. Assign one class per node with `:::success` or group existing nodes with `class A,B success`. A `classDef default` applies to nodes without a named class. Explicit `style` properties take precedence over class colours. Use `linkStyle` after the links it affects, counting from zero in declaration order. For example, `linkStyle 1,2 stroke:#abc` colours both branches above.
+
+In a sequence diagram, use `opt` for an optional path, `alt` with `else` for alternatives and `loop` for repetition. Close each block with `end`. Blocks can nest, and an `alt` can have multiple `else` branches. The diagram shows all branches with their conditions as labels.
+
+```swift
+MermaidDiagram("""
+    sequenceDiagram
+        Client->>Server: GET /items
+        alt Authorized
+            opt Cache miss
+                Server->>Server: Load items
+            end
+            Server-->>Client: 200 OK
+        else Access denied
+            Server-->>Client: 403 Forbidden
+        end
+    """)
+```
 
 The parser accepts up to 64 KiB of source, 2 KiB per label, 128 nodes or participants and 256 links or messages.
 
